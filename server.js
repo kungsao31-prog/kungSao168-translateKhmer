@@ -1,6 +1,5 @@
 const express = require('express');
 const multer = require('multer');
-const cors = require('cors');
 const fs = require('fs');
 const path = require('path');
 const { exec } = require('child_process');
@@ -9,16 +8,20 @@ const execPromise = util.promisify(exec);
 const { MsEdgeTTS, OUTPUT_FORMAT } = require('msedge-tts');
 
 const app = express();
-app.use(cors());
+const PORT = process.env.PORT || 3000;
+
 app.use(express.json({ limit: '50mb' }));
-app.use(express.static('public'));
+app.use(express.static(path.join(__dirname, 'Public')));
+app.use(express.static(path.join(__dirname, 'public')));
 
-const UPLOAD_DIR = path.join(__dirname, 'uploads');
-const OUTPUT_DIR = path.join(__dirname, 'public', 'outputs');
-if (!fs.existsSync(UPLOAD_DIR)) fs.mkdirSync(UPLOAD_DIR, { recursive: true });
-if (!fs.existsSync(OUTPUT_DIR)) fs.mkdirSync(OUTPUT_DIR, { recursive: true });
+const uploadDir = path.join(__dirname, 'uploads');
+const outputDir = path.join(__dirname, 'outputs');
+if (!fs.existsSync(uploadDir)) fs.mkdirSync(uploadDir, { recursive: true });
+if (!fs.existsSync(outputDir)) fs.mkdirSync(outputDir, { recursive: true });
 
-const upload = multer({ dest: UPLOAD_DIR });
+app.use('/outputs', express.static(outputDir));
+
+const upload = multer({ dest: uploadDir });
 const jobs = {};
 
 // ហៅ Gemini API ដោយផ្ទាល់តាម REST (ស្គាល់ទាំងឃី AQ.Ab8RN... និង AIzaSy...)
@@ -27,7 +30,7 @@ async function callGeminiUniversal(keys, prompt, audioBase64 = null, mimeType = 
   let lastError = null;
 
   for (let k = 0; k < keys.length; k++) {
-    const apiKey = keys[k].replace(/^,+|,+$/g, '').trim();
+    const apiKey = String(keys[k]).replace(/^,+|,+$/g, '').trim();
     if (!apiKey || apiKey.length < 15) continue;
 
     for (const modelName of models) {
@@ -60,153 +63,170 @@ async function callGeminiUniversal(keys, prompt, audioBase64 = null, mimeType = 
       }
     }
   }
-  throw new Error(lastError?.message || 'សូមពិនិត្យ API Key');
-                                     }
+  throw new Error(lastError ? lastError.message : 'គ្មាន API Key ត្រឹមត្រូវ សូមពិនិត្យម្តងទៀត');
+}
 
+// បង្កើតសំឡេងខ្មែរធម្មជាតិ (ស្រីមុំ ឬ ពិសិដ្ឋ)
+async function generateKhmerTTS(text, voiceGender, outAudioPath) {
+  const voiceName = voiceGender === 'male' ? 'km-KH-PisethNeural' : 'km-KH-SreymomNeural';
+  const cleanText = text.replace(/[*#_~`\[\]()]/g, ' ').replace(/\s+/g, ' ').trim();
+  const tts = new MsEdgeTTS();
+  await tts.setMetadata(voiceName, OUTPUT_FORMAT.AUDIO_24KHZ_48KBITRATE_MONO_MP3);
+  const { audioStream } = tts.toStream(cleanText || 'សួស្តី');
 
-// ១. កាត់វីដេអូមួយកង់ៗយ៉ាងលឿន
+  return new Promise((resolve, reject) => {
+    const writeStream = fs.createWriteStream(outAudioPath);
+    audioStream.pipe(writeStream);
+    writeStream.on('finish', resolve);
+    writeStream.on('error', reject);
+  });
+}
+
+// 1. បង្ហោះ និងកាត់វីដេអូជាភាគរហ័ស
 app.post('/api/upload-and-split', upload.single('video'), async (req, res) => {
   try {
-    if (!req.file) return res.status(400).json({ error: 'សូមជ្រើសរើសវីដេអូ' });
+    if (!req.file) return res.status(400).json({ success: false, error: 'មិនមានឯកសារវីដេអូ' });
 
-    const splitSeconds = parseInt(req.body.splitSeconds || '0', 10);
-    const originalName = Buffer.from(req.file.originalname, 'latin1').toString('utf8').replace(/\.[^/.]+$/, '');
-    const batchId = Date.now().toString();
+    const splitSeconds = parseInt(req.body.splitSeconds || '60', 10);
+    const baseName = path.parse(req.file.originalname).name.replace(/[^a-zA-Z0-9_\u1780-\u17FF-]/g, '_');
+    const batchId = Date.now();
     const parts = [];
 
-    if (splitSeconds > 0) {
-      const pattern = path.join(UPLOAD_DIR, `${batchId}_EP%02d.mp4`);
-      const cmd = `ffmpeg -y -i "${req.file.path}" -c copy -map 0 -segment_time ${splitSeconds} -f segment -reset_timestamps 1 "${pattern}"`;
-      await execPromise(cmd);
-
-      const files = fs.readdirSync(UPLOAD_DIR).filter(f => f.startsWith(`${batchId}_EP`)).sort();
-      files.forEach((f, idx) => {
-        parts.push({
-          id: `${batchId}_${idx + 1}`,
-          name: `${originalName}_ភាគ${String(idx + 1).padStart(2, '0')}.mp4`,
-          filePath: path.join(UPLOAD_DIR, f)
-        });
-      });
-      if (fs.existsSync(req.file.path)) fs.unlinkSync(req.file.path);
-    } else {
-      const destPath = path.join(UPLOAD_DIR, `${batchId}_EP01.mp4`);
+    if (splitSeconds <= 0) {
+      const destPath = path.join(uploadDir, `${batchId}_part01.mp4`);
       fs.renameSync(req.file.path, destPath);
       parts.push({
         id: `${batchId}_1`,
-        name: `${originalName}.mp4`,
+        name: `${baseName}_ភាគ01.mp4`,
         filePath: destPath
+      });
+    } else {
+      const pattern = path.join(uploadDir, `${batchId}_part%02d.mp4`);
+      const cmd = `ffmpeg -y -i "${req.file.path}" -c copy -map 0 -segment_time ${splitSeconds} -f segment -reset_timestamps 1 "${pattern}"`;
+      await execPromise(cmd);
+      if (fs.existsSync(req.file.path)) fs.unlinkSync(req.file.path);
+
+      const files = fs.readdirSync(uploadDir)
+        .filter(f => f.startsWith(`${batchId}_part`) && f.endsWith('.mp4'))
+        .sort();
+
+      files.forEach((f, idx) => {
+        const num = String(idx + 1).padStart(2, '0');
+        parts.push({
+          id: `${batchId}_${idx + 1}`,
+          name: `${baseName}_ភាគ${num}.mp4`,
+          filePath: path.join(uploadDir, f)
+        });
       });
     }
 
     res.json({ success: true, parts });
   } catch (err) {
-    res.status(500).json({ error: err.message });
+    console.error('Split error:', err);
+    res.status(500).json({ success: false, error: err.message });
   }
 });
 
-// ២. បកប្រែ និងផលិតវីដេអូ 9:16 + ដាក់ចំណងជើងរឿងខាងលើវីដេអូ + ប្រអប់ព្រិល
-app.post('/api/process-part', async (req, res) => {
+// 2. ដំណើរការបកប្រែ និងកាត់តវីដេអូនីមួយៗ
+app.post('/api/process-part', (req, res) => {
   const {
-    partId, filePath, apiKeys, voice, enableBlur,
-    blurTopPct, blurHeightPct, bannerText, bannerColor, scrollAnim
+    partId,
+    filePath,
+    apiKeys,
+    voice,
+    enableBlur,
+    blurTopPct,
+    blurHeightPct,
+    bannerText,
+    bannerColor
   } = req.body;
 
-  if (!apiKeys || apiKeys.length === 0) {
-    return res.status(400).json({ error: 'សូមដាក់ API Key យ៉ាងតិច ១!' });
+  if (!partId || !filePath) {
+    return res.status(400).json({ success: false, error: 'ទិន្នន័យមិនគ្រប់គ្រាន់' });
   }
 
-  jobs[partId] = { status: 'processing', progress: 15, step: '1/4 ដកស្រង់សំឡេង...', outputUrl: null };
-  res.json({ success: true, partId });
+  jobs[partId] = { status: 'processing', progress: 5, step: 'កំពុងទាញយកសំឡេងពីវីដេអូ...' };
+  res.json({ success: true });
 
   (async () => {
-    const audioPath = `${filePath}.mp3`;
-    const ttsPath = `${filePath}_kh.mp3`;
-    const outFileName = `kungSao168_${partId}.mp4`;
-    const outPath = path.join(OUTPUT_DIR, outFileName);
+    const tempAudio = path.join(uploadDir, `${partId}_src.mp3`);
+    const tempKhmerAudio = path.join(uploadDir, `${partId}_kh.mp3`);
+    const outFileName = `${partId}_khmer.mp4`;
+    const outVideoPath = path.join(outputDir, outFileName);
 
     try {
-      if (!fs.existsSync(filePath)) {
-        throw new Error('ឯកសារវីដេអូត្រូវបានសម្អាត សូមបញ្ចូលវីដេអូម្តងទៀត');
-      }
+      // ជំហានទី ១: បំបែកសំឡេងដើមចេញពីវីដេអូ
+      await execPromise(`ffmpeg -y -i "${filePath}" -vn -ac 1 -ar 16000 -b:a 32k "${tempAudio}"`);
+      jobs[partId] = { status: 'processing', progress: 25, step: 'កំពុងឱ្យ AI ស្តាប់ និងបកប្រែជាភាសាខ្មែរ...' };
 
-      await execPromise(`ffmpeg -y -i "${filePath}" -vn -acodec libmp3lame -ar 8000 -ac 1 -b:a 16k "${audioPath}"`);
+      // ជំហានទី ២: បកប្រែសំឡេងដោយប្រើ Gemini API
+      const audioBase64 = fs.readFileSync(tempAudio).toString('base64');
+      const prompt = `ស្តាប់សំឡេងនិយាយក្នុងវីដេអូនេះ រួចបកប្រែ និងសម្រាយជាភាសាខ្មែរឱ្យបានធម្មជាតិ ងាយស្តាប់ ដូចអ្នកនិទានរឿង ឬបញ្ចូលសំឡេងភាពយន្តខ្មែរ។ សរសេរតែអត្ថបទសម្រាប់អានជាភាសាខ្មែរសុទ្ធ មិនបាច់ដាក់ម៉ោង ឬពន្យល់បន្ថែមឡើយ។ ប្រសិនបើគ្មានសំឡេងនិយាយទេ សូមសរសេរថា "ទស្សនាវីដេអូបន្ត"។`;
 
-      jobs[partId] = { status: 'processing', progress: 40, step: '2/4 AI កំពុងបកប្រែជាខ្មែរ...' };
-      let audioBase64 = fs.readFileSync(audioPath).toString('base64');
-      const prompt = `ស្តាប់សំឡេងនេះ រួចបកប្រែជាភាសាខ្មែរសម្រាប់និយាយបញ្ចូលសំឡេងរឿងឱ្យបានខ្លីខ្លឹម រលូន និងធម្មជាតិ។ ផ្តល់តែអត្ថបទខ្មែរសុទ្ធ មិនបាច់ដាក់ម៉ោងទេ។`;
-      const khmerScript = await callGeminiUniversal(apiKeys, prompt, audioBase64, 'audio/mp3');
-      audioBase64 = null;
+      const khmerScript = await callGeminiUniversal(apiKeys || [], prompt, audioBase64, 'audio/mp3');
+      jobs[partId] = { status: 'processing', progress: 55, step: 'កំពុងបង្កើតសំឡេងបញ្ចូលភាសាខ្មែរ...' };
 
-      jobs[partId] = { status: 'processing', progress: 70, step: '3/4 បង្កើតសំឡេងខ្មែរ...' };
-      const selectedVoice = voice === 'male' ? 'km-KH-PisethNeural' : 'km-KH-SreymomNeural';
-      const tts = new MsEdgeTTS();
-      await tts.setMetadata(selectedVoice, OUTPUT_FORMAT.AUDIO_24KHZ_48KBITRATE_MONO_MP3);
-      const readable = tts.toStream(khmerScript.replace(/[*#_]/g, ''));
-      const writeStream = fs.createWriteStream(ttsPath);
-      await new Promise((resolve, reject) => {
-        readable.pipe(writeStream);
-        writeStream.on('finish', resolve);
-        writeStream.on('error', reject);
-      });
+      // ជំហានទី ៣: បង្កើតសំឡេងខ្មែរ
+      await generateKhmerTTS(khmerScript, voice, tempKhmerAudio);
+      jobs[partId] = { status: 'processing', progress: 75, step: 'កំពុងផ្គុំវីដេអូ 9:16 បិទអក្សរចិន និងដាក់ចំណងជើង...' };
 
-      jobs[partId] = { status: 'processing', progress: 88, step: '4/4 ផលិតវីដេអូ 9:16...' };
-      let filters = [
-        `scale=720:1280:force_original_aspect_ratio=decrease,pad=720:1280:(ow-iw)/2:(oh-ih)/2:black`
-      ];
+      // ជំហានទី ៤: កាត់តវីដេអូ 9:16 + Blur បិទអក្សរចិន + ចំណងជើងខាងលើ
+      const W = 720;
+      const H = 1280;
+      let filterComplex = `[0:v]scale=${W}:${H}:force_original_aspect_ratio=decrease,pad=${W}:${H}:(ow-iw)/2:(oh-ih)/2:black[base]`;
+      let currentVideo = '[base]';
 
       if (enableBlur) {
-        const topPct = Math.max(0, Math.min(90, parseFloat(blurTopPct || 68)));
-        const hPct = Math.max(5, Math.min(40, parseFloat(blurHeightPct || 14)));
-        const yPx = Math.round((topPct / 100) * 1280);
-        const hPx = Math.round((hPct / 100) * 1280);
-        filters.push(`split[main][blur];[blur]crop=720:${hPx}:0:${yPx},boxblur=20:5[blurred];[main][blurred]overlay=0:${yPx}`);
+        const topPx = Math.round(((blurTopPct || 68) / 100) * H);
+        const heightPx = Math.max(20, Math.round(((blurHeightPct || 14) / 100) * H));
+        filterComplex += `;${currentVideo}split[v1][v2];[v2]crop=${W}:${heightPx}:0:${topPx},boxblur=15:5[blurred];[v1][blurred]overlay=0:${topPx}[vblur]`;
+        currentVideo = '[vblur]';
       }
 
-      // ដាក់ចំណងជើងរឿងខាងលើវីដេអូ (Top Title Banner)
-      if (bannerText && bannerText.trim() !== '') {
-        const safeText = bannerText.replace(/['":\\]/g, ' ').trim();
+      if (bannerText && bannerText.trim()) {
+        const safeText = bannerText.trim().replace(/[':\\]/g, '');
+        const colorMap = { yellow: '#ffd166', white: '#ffffff', cyan: '#00f5d4' };
+        const fontColor = colorMap[bannerColor] || '#ffd166';
         const fontPath = '/usr/share/fonts/truetype/noto/NotoSansKhmer-Bold.ttf';
         const fontOpt = fs.existsSync(fontPath) ? `fontfile=${fontPath}:` : '';
-        let yPos = '65';
-        if (scrollAnim === 'scroll_up') yPos = 'h-mod(t*60\\,h)';
-        if (scrollAnim === 'scroll_down') yPos = 'mod(t*60\\,h)';
-        filters.push(`drawtext=${fontOpt}text='${safeText}':fontcolor=${bannerColor || 'yellow'}:fontsize=36:x=(w-text_w)/2:y=${yPos}:box=1:boxcolor=black@0.75:boxborderw=14`);
+        filterComplex += `;${currentVideo}drawtext=${fontOpt}text='${safeText}':fontcolor=${fontColor}:fontsize=32:box=1:boxcolor=black@0.75:boxborderw=12:x=(w-text_w)/2:y=45[vout]`;
+        currentVideo = '[vout]';
       }
 
-      const filterComplex = filters.join(',');
-      const renderCmd = `ffmpeg -y -i "${filePath}" -i "${ttsPath}" -filter_complex "${filterComplex}[v]" -map "[v]" -map 1:a -c:v libx264 -preset ultrafast -crf 28 -threads 1 -c:a aac -b:a 96k -shortest "${outPath}"`;
-      await execPromise(renderCmd);
+      const audioMix = `[0:a]volume=0.15[orig_a];[1:a]volume=1.3[kh_a];[orig_a][kh_a]amix=inputs=2:duration=first:dropout_transition=2[aout]`;
+      const fullFilter = `${filterComplex};${audioMix}`;
 
-      [filePath, audioPath, ttsPath].forEach(p => { if (fs.existsSync(p)) fs.unlinkSync(p); });
+      const ffmpegCmd = `ffmpeg -y -i "${filePath}" -i "${tempKhmerAudio}" -filter_complex "${fullFilter}" -map "${currentVideo}" -map "[aout]" -c:v libx264 -preset ultrafast -crf 26 -c:a aac -b:a 128k -shortest "${outVideoPath}"`;
+      await execPromise(ffmpegCmd);
 
       jobs[partId] = {
         status: 'done',
         progress: 100,
-        step: 'រួចរាល់ (100%)',
+        step: 'រួចរាល់! ចុច Save ដើម្បីទាញយក',
         outputUrl: `/outputs/${outFileName}`
       };
     } catch (err) {
-      console.error('Process Error:', err);
+      console.error(`Part ${partId} error:`, err);
       jobs[partId] = {
         status: 'error',
         progress: 0,
-        step: 'បរាជ័យ៖ ' + (err?.message || 'សូមពិនិត្យ API Key')
+        step: `បរាជ័យ៖ ${err.message}`
       };
+    } finally {
+      if (fs.existsSync(tempAudio)) fs.unlinkSync(tempAudio);
+      if (fs.existsSync(tempKhmerAudio)) fs.unlinkSync(tempKhmerAudio);
     }
   })();
 });
 
+// 3. ពិនិត្យស្ថានភាពដំណើរការ
 app.get('/api/status/:partId', (req, res) => {
-  if (!jobs[req.params.partId]) {
-    return res.json({ status: 'error', progress: 0, step: 'Server បាន Restart សូមកាត់ ១ នាទី/ភាគ' });
-  }
-  res.json(jobs[req.params.partId]);
+  const job = jobs[req.params.partId];
+  if (!job) return res.json({ status: 'waiting', progress: 0, step: 'កំពុងរង់ចាំ...' });
+  res.json(job);
 });
 
-app.get('/api/health', (req, res) => res.json({ status: 'ok', app: 'kungSao168 translateKhmer' }));
-
-const PORT = process.env.PORT || 10000;
-app.listen(PORT, '0.0.0.0', () => {
-  console.log(`kungSao168 translateKhmer running on port ${PORT}`);
+app.listen(PORT, () => {
+  console.log(`kungSao168 translateKhmer server running on port ${PORT}`);
 });
-   
+                       
