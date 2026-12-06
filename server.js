@@ -23,18 +23,16 @@ const jobs = {};
 
 // ហៅ Gemini API ដោយផ្ទាល់តាម REST (ស្គាល់ទាំងឃី AQ.Ab8RN... និង AIzaSy...)
 async function callGeminiUniversal(keys, prompt, audioBase64 = null, mimeType = 'audio/mp3') {
-    const models = ['gemini-3.5-flash-lite', 'gemini-3.5-flash', 'gemini-2.5-flash'];
-  
+  const models = ['gemini-3.5-flash-lite', 'gemini-3.5-flash', 'gemini-2.5-flash'];
   let lastError = null;
 
   for (let k = 0; k < keys.length; k++) {
-    // សម្អាតសញ្ញាក្បៀស ឬដកឃ្លាដែលអាចជាប់មកជាមួយ Key
     const apiKey = keys[k].replace(/^,+|,+$/g, '').trim();
     if (!apiKey || apiKey.length < 15) continue;
 
     for (const modelName of models) {
       try {
-        const url = `https://generativelanguage.googleapis.com/v1beta/models/${modelName}:generateContent?key=${encodeURIComponent(apiKey)}`;
+        const url = `https://generativelanguage.googleapis.com/v1beta/models/${modelName}:generateContent`;
         const parts = [{ text: prompt }];
         if (audioBase64) {
           parts.push({ inline_data: { mime_type: mimeType, data: audioBase64 } });
@@ -42,7 +40,10 @@ async function callGeminiUniversal(keys, prompt, audioBase64 = null, mimeType = 
 
         const response = await fetch(url, {
           method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
+          headers: {
+            'Content-Type': 'application/json',
+            'x-goog-api-key': apiKey
+          },
           body: JSON.stringify({ contents: [{ parts }] })
         });
 
@@ -59,8 +60,9 @@ async function callGeminiUniversal(keys, prompt, audioBase64 = null, mimeType = 
       }
     }
   }
-  throw new Error(lastError?.message || 'ឃីទាំងអស់មិនដំណើរការ សូមពិនិត្យម្តងទៀត');
-}
+  throw new Error(lastError?.message || 'សូមពិនិត្យ API Key');
+                                     }
+
 
 // ១. កាត់វីដេអូមួយកង់ៗយ៉ាងលឿន
 app.post('/api/upload-and-split', upload.single('video'), async (req, res) => {
