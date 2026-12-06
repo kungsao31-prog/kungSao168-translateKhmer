@@ -42,7 +42,17 @@
     }
     .tool-btn.active { border-color: #00f5d4; background: #1f3b5c; color: #00f5d4; }
 
-    /* ផ្ទាំងបង្ហាញគំរូ 9:16 និងប្រអប់ព្រិលដែលអាចអូសរំកិលបាន */
+    /* ប្រអប់បញ្ចូលចំណងជើងរឿងរហ័សនៅលើអេក្រង់មេ */
+    .title-input-bar {
+      padding: 8px 14px 0;
+    }
+    .title-input-bar input {
+      width: 100%; background: #1c2541; border: 1.5px solid #00f5d4;
+      color: #ffd166; font-weight: 700; border-radius: 8px; padding: 8px 12px;
+      font-size: 13px; text-align: center;
+    }
+
+    /* ផ្ទាំងបង្ហាញគំរូ 9:16 */
     .preview-section {
       display: flex; flex-direction: column; align-items: center; padding: 10px;
     }
@@ -54,12 +64,12 @@
     }
     .phone-frame video { width: 100%; height: 100%; object-fit: contain; pointer-events: none; }
     .preview-banner {
-      position: absolute; top: 14px; left: 6px; right: 6px;
-      background: rgba(0,0,0,0.65); color: #ffd166;
-      font-size: 11px; font-weight: 700; text-align: center;
-      padding: 4px 6px; border-radius: 6px; pointer-events: none;
+      position: absolute; top: 12px; left: 6px; right: 6px;
+      background: rgba(0,0,0,0.8); color: #ffd166;
+      font-size: 12px; font-weight: 700; text-align: center;
+      padding: 5px 6px; border-radius: 6px; pointer-events: none; z-index: 10;
+      border: 1px solid rgba(255,209,102,0.4);
     }
-    /* ប្រអប់ព្រិលអូសរំកិលបានដោយដៃ */
     .preview-blur-box {
       position: absolute; top: 68%; left: 0; right: 0; height: 14%;
       background: rgba(0, 245, 212, 0.28);
@@ -68,7 +78,7 @@
       border-bottom: 1.5px dashed #00f5d4;
       display: flex; align-items: center; justify-content: center;
       font-size: 10px; font-weight: 700; color: #fff;
-      cursor: ns-resize; user-select: none; touch-action: none;
+      cursor: ns-resize; user-select: none; touch-action: none; z-index: 10;
     }
     .blur-controls {
       display: flex; align-items: center; gap: 8px; margin-top: 6px; font-size: 11px; color: #a8dadc;
@@ -106,7 +116,7 @@
       width: 100%; max-width: 400px; padding: 16px;
     }
     .modal-box h3 { margin: 0 0 10px; font-size: 16px; color: #00f5d4; }
-    textarea, input[type="text"], select {
+    textarea, .modal-box input[type="text"], select {
       width: 100%; background: #0b132b; border: 1px solid #3a506b;
       color: #fff; border-radius: 8px; padding: 8px; margin-bottom: 10px; font-size: 13px;
     }
@@ -132,23 +142,28 @@
       <span>💧</span><span>Blur ចិន</span>
     </div>
     <div class="tool-btn" onclick="openModal('textModal')">
-      <span>🔤</span><span>អក្សររត់</span>
+      <span>🎨</span><span>ពណ៌អក្សរ</span>
     </div>
     <div class="tool-btn" onclick="toggleVoice()">
       <span>🎙️</span><span id="voiceLabel">ស្រីមុំ</span>
     </div>
     <div class="tool-btn" onclick="openModal('splitModal')">
-      <span>✂️</span><span id="splitLabel">កាត់ 2នាទី</span>
+      <span>✂️</span><span id="splitLabel">កាត់ 1នាទី</span>
     </div>
     <div class="tool-btn active" id="btnAutoRun" onclick="toggleAutoRun()">
       <span>⚡</span><span id="autoLabel">អូតូ: បើក</span>
     </div>
   </div>
 
+  <!-- ប្រអប់វាយចំណងជើងរឿងខាងលើវីដេអូ -->
+  <div class="title-input-bar">
+    <input type="text" id="quickStoryTitle" value="រឿងភាគចិននិយាយខ្មែរ - kungSao168" placeholder="វាយចំណងជើងរឿងខាងលើវីដេអូទីនេះ..." oninput="syncTitle(this.value)" />
+  </div>
+
   <div class="preview-section">
     <div class="phone-frame" id="phoneFrame" onclick="togglePlayPreview()">
       <video id="previewVideo" playsinline></video>
-      <div class="preview-banner" id="previewBanner">kungSao168 translateKhmer</div>
+      <div class="preview-banner" id="previewBanner">រឿងភាគចិននិយាយខ្មែរ - kungSao168</div>
       <div class="preview-blur-box" id="previewBlur">↕️ អូសរំកិលបិទអក្សរចិន</div>
     </div>
     <div class="blur-controls" id="blurSizeRow">
@@ -168,8 +183,8 @@
   <!-- Modal Keys -->
   <div class="modal" id="keyModal">
     <div class="modal-box">
-      <h3>🔑 ដាក់ Gemini API Keys ច្រើន (មួយបន្ទាត់មួយ Key)</h3>
-      <textarea id="keysInput" rows="6" placeholder="AIzaSy...&#10;AIzaSy..."></textarea>
+      <h3>🔑 ដាក់ API Keys (មួយបន្ទាត់មួយ Key គ្មានក្បៀស)</h3>
+      <textarea id="keysInput" rows="6" placeholder="AQ.Ab8RN6...&#10;AIzaSy..."></textarea>
       <div class="modal-actions">
         <button class="btn-icon" onclick="closeModal('keyModal')">បិទ</button>
         <button class="btn-icon btn-upload" onclick="saveKeys()">រក្សាទុក Keys</button>
@@ -183,8 +198,8 @@
       <h3>✂️ កំណត់កាត់វីដេអូមួយកង់ៗស្វ័យប្រវត្តិ</h3>
       <select id="splitSelect">
         <option value="0">មិនកាត់ (រក្សាទុកទាំងមូល)</option>
-        <option value="60">កាត់ ១ នាទី (លឿនបំផុត - 60 វិនាទី)</option>
-        <option value="120" selected>កាត់ ២ នាទី (120 វិនាទី / ១ភាគ)</option>
+        <option value="60" selected>កាត់ ១ នាទី (លឿនបំផុត - 60 វិនាទី)</option>
+        <option value="120">កាត់ ២ នាទី (120 វិនាទី / ១ភាគ)</option>
         <option value="180">កាត់ ៣ នាទី (180 វិនាទី / ១ភាគ)</option>
       </select>
       <div class="modal-actions">
@@ -193,23 +208,22 @@
     </div>
   </div>
 
-  <!-- Modal Text -->
+  <!-- Modal Color & Animation -->
   <div class="modal" id="textModal">
     <div class="modal-box">
-      <h3>🔤 ដាក់ចំណងជើង ឬអក្សររត់លើវីដេអូ</h3>
-      <input type="text" id="bannerTextInput" value="kungSao168 translateKhmer" />
-      <select id="bannerColorInput">
+      <h3>🎨 កំណត់ពណ៌ និងចលនាចំណងជើងរឿង</h3>
+      <select id="bannerColorInput" onchange="applyTextSetting()">
         <option value="yellow">ពណ៌លឿង (Yellow)</option>
         <option value="white">ពណ៌ស (White)</option>
         <option value="cyan">ពណ៌ផ្ទៃមេឃ (Cyan)</option>
       </select>
       <select id="scrollAnimInput">
-        <option value="static">នៅនឹងថ្កល់ខាងលើ (Static Top)</option>
+        <option value="static">នៅនឹងថ្កល់ខាងលើវីដេអូ (Static Top)</option>
         <option value="scroll_up">រត់ឡើងលើ (Scroll Up)</option>
         <option value="scroll_down">រត់ចុះក្រោម (Scroll Down)</option>
       </select>
       <div class="modal-actions">
-        <button class="btn-icon btn-upload" onclick="applyTextSetting()">អនុវត្ត</button>
+        <button class="btn-icon btn-upload" onclick="applyTextSetting()">យល់ព្រម</button>
       </div>
     </div>
   </div>
@@ -219,7 +233,7 @@
   let enableBlur = true;
   let autoRun = true;
   let voiceGender = 'female';
-  let splitSeconds = 120;
+  let splitSeconds = 60;
   let videoParts = [];
   let blurTopPct = 68;
   let blurHeightPct = 14;
@@ -232,7 +246,10 @@
   }
   init();
 
-  // មុខងារអូសរំកិលប្រអប់ព្រិលឡើងចុះដោយម្រាមដៃ ឬ Mouse
+  function syncTitle(val) {
+    document.getElementById('previewBanner').innerText = val || 'kungSao168 translateKhmer';
+  }
+
   function setupDraggableBlur() {
     const box = document.getElementById('previewBlur');
     const frame = document.getElementById('phoneFrame');
@@ -272,7 +289,9 @@
 
   function saveKeys() {
     const raw = document.getElementById('keysInput').value;
-    apiKeys = raw.split('\n').map(k => k.trim()).filter(k => k.length > 10);
+    // សម្អាតសញ្ញាក្បៀស និងដកឃ្លាដោយស្វ័យប្រវត្តិ
+    apiKeys = raw.split(/[\n,]+/).map(k => k.trim()).filter(k => k.length > 15);
+    document.getElementById('keysInput').value = apiKeys.join('\n');
     localStorage.setItem('kungsao168_keys', JSON.stringify(apiKeys));
     document.getElementById('keyCount').innerText = apiKeys.length;
     closeModal('keyModal');
@@ -304,15 +323,11 @@
   }
 
   function applyTextSetting() {
-    const txt = document.getElementById('bannerTextInput').value;
     const col = document.getElementById('bannerColorInput').value;
-    const banner = document.getElementById('previewBanner');
-    banner.innerText = txt;
-    banner.style.color = col;
+    document.getElementById('previewBanner').style.color = col;
     closeModal('textModal');
   }
 
-  // ដាក់វីដេអូចូលភ្លាម -> កាត់មួយកង់ៗ -> បកប្រែស្វ័យប្រវត្តិភ្លាមៗ!
   async function handleVideoSelect(e) {
     const file = e.target.files[0];
     if (!file) return;
@@ -331,7 +346,6 @@
       if (data.success) {
         videoParts = data.parts;
         renderQueue();
-        // បើកដំណើរការបកប្រែស្វ័យប្រវត្តិភ្លាមៗដោយមិនបាច់រង់ចាំ!
         if (autoRun && apiKeys.length > 0) {
           translateAllParts();
         } else if (apiKeys.length === 0) {
@@ -392,7 +406,7 @@
             enableBlur,
             blurTopPct,
             blurHeightPct,
-            bannerText: document.getElementById('bannerTextInput').value,
+            bannerText: document.getElementById('quickStoryTitle').value,
             bannerColor: document.getElementById('bannerColorInput').value,
             scrollAnim: document.getElementById('scrollAnimInput').value
           })
@@ -430,5 +444,5 @@
   }
 </script>
 </body>
-  </html>
-  
+        </html>
+          
