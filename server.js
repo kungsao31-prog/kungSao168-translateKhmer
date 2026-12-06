@@ -59,27 +59,42 @@ async function callGeminiUniversal(keys, prompt, audioBase64 = null, mimeType = 
         if (text && text.trim()) return text.trim();
       } catch (err) {
         lastError = err;
-        console.log(`Key #${k + 1} (${modelName}) error:`, err.message);
+        console.log(`Key #${k + 1} (${modelName}) error:`, err?.message || err);
       }
     }
   }
-  throw new Error(lastError ? lastError.message : 'គ្មាន API Key ត្រឹមត្រូវ សូមពិនិត្យម្តងទៀត');
+  throw new Error(lastError?.message || 'គ្មាន API Key ត្រឹមត្រូវ សូមពិនិត្យម្តងទៀត');
 }
 
-// បង្កើតសំឡេងខ្មែរធម្មជាតិ (ស្រីមុំ ឬ ពិសិដ្ឋ)
+// បង្កើតសំឡេងខ្មែរធម្មជាតិ (ស្រីមុំ ឬ ពិសិដ្ឋ) ជាមួយប្រព័ន្ធបម្រុងការពារ Error
 async function generateKhmerTTS(text, voiceGender, outAudioPath) {
   const voiceName = voiceGender === 'male' ? 'km-KH-PisethNeural' : 'km-KH-SreymomNeural';
-  const cleanText = text.replace(/[*#_~`\[\]()]/g, ' ').replace(/\s+/g, ' ').trim();
-  const tts = new MsEdgeTTS();
-  await tts.setMetadata(voiceName, OUTPUT_FORMAT.AUDIO_24KHZ_48KBITRATE_MONO_MP3);
-  const { audioStream } = tts.toStream(cleanText || 'សួស្តី');
+  const cleanText = (text || 'សួស្តី').replace(/[*#_~`\[\]()]/g, ' ').replace(/\s+/g, ' ').trim();
 
-  return new Promise((resolve, reject) => {
-    const writeStream = fs.createWriteStream(outAudioPath);
-    audioStream.pipe(writeStream);
-    writeStream.on('finish', resolve);
-    writeStream.on('error', reject);
-  });
+  try {
+    const tts = new MsEdgeTTS();
+    await tts.setMetadata(voiceName, OUTPUT_FORMAT.AUDIO_24KHZ_48KBITRATE_MONO_MP3);
+    const { audioStream } = tts.toStream(cleanText);
+
+    await new Promise((resolve, reject) => {
+      const writeStream = fs.createWriteStream(outAudioPath);
+      audioStream.pipe(writeStream);
+      writeStream.on('finish', resolve);
+      writeStream.on('error', (e) => reject(new Error(e?.message || 'សរសេរឯកសារសំឡេងមិនបាន')));
+    });
+  } catch (ttsErr) {
+    // ប្រសិនបើ Edge TTS គាំង ប្រើ Google TTS បម្រុងជំនួសដោយស្វ័យប្រវត្តិ
+    const chunks = cleanText.match(/.{1,180}(\s|$)/g) || [cleanText.slice(0, 180)];
+    const buffers = [];
+    for (const chunk of chunks) {
+      const gUrl = `https://translate.google.com/translate_tts?ie=UTF-8&q=${encodeURIComponent(chunk.trim())}&tl=km&client=tw-ob`;
+      const res = await fetch(gUrl);
+      if (!res.ok) throw new Error('បង្កើតសំឡេងខ្មែរមិនបាន (TTS Error)');
+      const arrBuf = await res.arrayBuffer();
+      buffers.push(Buffer.from(arrBuf));
+    }
+    fs.writeFileSync(outAudioPath, Buffer.concat(buffers));
+  }
 }
 
 // 1. បង្ហោះ និងកាត់វីដេអូជាភាគរហ័ស
@@ -123,7 +138,7 @@ app.post('/api/upload-and-split', upload.single('video'), async (req, res) => {
     res.json({ success: true, parts });
   } catch (err) {
     console.error('Split error:', err);
-    res.status(500).json({ success: false, error: err.message });
+    res.status(500).json({ success: false, error: err?.message || 'កាត់វីដេអូមិនបាន' });
   }
 });
 
@@ -207,10 +222,11 @@ app.post('/api/process-part', (req, res) => {
       };
     } catch (err) {
       console.error(`Part ${partId} error:`, err);
+      const errMsg = err?.message || (typeof err === 'string' ? err : JSON.stringify(err)) || 'កំហុសមិនស្គាល់';
       jobs[partId] = {
         status: 'error',
         progress: 0,
-        step: `បរាជ័យ៖ ${err.message}`
+        step: `បរាជ័យ៖ ${errMsg}`
       };
     } finally {
       if (fs.existsSync(tempAudio)) fs.unlinkSync(tempAudio);
@@ -234,4 +250,4 @@ app.get('/api/health', (req, res) => {
 app.listen(PORT, () => {
   console.log(`kungSao168 translateKhmer server running on port ${PORT}`);
 });
-  
+                                           
