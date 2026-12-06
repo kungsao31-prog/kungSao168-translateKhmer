@@ -21,18 +21,23 @@ if (!fs.existsSync(OUTPUT_DIR)) fs.mkdirSync(OUTPUT_DIR, { recursive: true });
 const upload = multer({ dest: UPLOAD_DIR });
 const jobs = {};
 
+// ហៅ Gemini API (ស្គាល់ទាំងឃី AQ.Ab8RN... និងឃី AIzaSy...)
 async function callGeminiUniversal(keys, prompt, audioBase64 = null, mimeType = 'audio/mp3') {
-  const models = ['gemini-3.5-flash-lite', 'gemini-3.5-flash', 'gemini-2.5-flash'];
-  
+  const models = ['gemini-2.5-flash', 'gemini-3.5-flash-lite', 'gemini-3.5-flash'];
   let lastError = null;
 
   for (let k = 0; k < keys.length; k++) {
     const apiKey = keys[k].replace(/^,+|,+$/g, '').trim();
     if (!apiKey || apiKey.length < 15) continue;
 
+    const isVertexKey = apiKey.startsWith('AQ.');
+
     for (const modelName of models) {
       try {
-        const url = `https://generativelanguage.googleapis.com/v1beta/models/${modelName}:generateContent?key=${encodeURIComponent(apiKey)}`;
+        const url = isVertexKey
+          ? `https://aiplatform.googleapis.com/v1/publishers/google/models/${modelName}:generateContent?key=${encodeURIComponent(apiKey)}`
+          : `https://generativelanguage.googleapis.com/v1beta/models/${modelName}:generateContent?key=${encodeURIComponent(apiKey)}`;
+
         const parts = [{ text: prompt }];
         if (audioBase64) {
           parts.push({ inline_data: { mime_type: mimeType, data: audioBase64 } });
@@ -108,7 +113,7 @@ app.post('/api/upload-and-split', upload.single('video'), async (req, res) => {
   }
 });
 
-// ២. បកប្រែពេញលេញតាមចន្លោះម៉ោង (00:00 ដល់ចប់វីដេអូ) ដើម្បីឱ្យសំឡេងពេញល្អ
+// ២. បកប្រែពេញលេញតាមចន្លោះម៉ោង និងផលិតវីដេអូ 9:16
 app.post('/api/process-part', async (req, res) => {
   const {
     partId, filePath, apiKeys, voice, enableBlur,
@@ -134,7 +139,6 @@ app.post('/api/process-part', async (req, res) => {
         throw new Error('ឯកសារវីដេអូត្រូវបានសម្អាត សូមបញ្ចូលវីដេអូម្តងទៀត');
       }
 
-      // ទាញសំឡេង 16kHz ដើម្បីឱ្យ AI ស្តាប់ច្បាស់គ្រប់ឃ្លាពីដើមដល់ចប់
       await execPromise(`ffmpeg -y -i "${filePath}" -vn -acodec libmp3lame -ar 16000 -ac 1 -b:a 24k "${audioPath}"`);
 
       jobs[partId] = { status: 'processing', progress: 35, step: '2/4 AI បកប្រែគ្រប់ឃ្លាពីដើមដល់ចប់...' };
@@ -149,7 +153,6 @@ app.post('/api/process-part', async (req, res) => {
       const rawLines = await callGeminiUniversal(apiKeys, prompt, audioBase64, 'audio/mp3');
       audioBase64 = null;
 
-      // បំបែកឃ្លានីមួយៗតាមម៉ោង [MM:SS]
       const segments = [];
       const lineRegex = /\[(\d{1,2}:\d{2}(?::\d{2})?)\]\s*(.+)/g;
       let match;
@@ -162,7 +165,6 @@ app.post('/api/process-part', async (req, res) => {
         segments.push({ startSec: 0, text: rawLines.replace(/[*#_]/g, '').trim() });
       }
 
-      // បង្កើតសំឡេងខ្មែរតាមឃ្លានីមួយៗ ហើយដាក់ឱ្យត្រូវតាមវិនាទីពិតប្រាកដ
       jobs[partId] = { status: 'processing', progress: 65, step: `3/4 បង្កើតសំឡេងខ្មែរ (${segments.length} ឃ្លា)...` };
       const selectedVoice = voice === 'male' ? 'km-KH-PisethNeural' : 'km-KH-SreymomNeural';
       const tts = new MsEdgeTTS();
@@ -182,7 +184,6 @@ app.post('/api/process-part', async (req, res) => {
         segFiles.push({ path: segPath, delayMs: Math.round(segments[i].startSec * 1000) });
       }
 
-      // បញ្ចូលឃ្លាសំឡេងខ្មែរទាំងអស់តាមវិនាទី និងបន្ថយសំឡេងចិនដើមមកនៅត្រឹម 8%
       let audioInputs = `-i "${filePath}" `;
       let audioFilter = `[0:a]volume=0.08[bg];`;
       let mixLabels = `[bg]`;
@@ -210,7 +211,6 @@ app.post('/api/process-part', async (req, res) => {
         filters.push(`split[main][blur];[blur]crop=720:${hPx}:0:${yPx},boxblur=20:5[blurred];[main][blurred]overlay=0:${yPx}`);
       }
 
-      // ដាក់ចំណងជើងរឿងខាងលើវីដេអូ (លុបអក្សរឡាតាំងចេញបើប្រើពុម្ពអក្សរខ្មែរ ដើម្បីកុំឱ្យចេញប្រអប់បួនជ្រុង)
       if (bannerText && bannerText.trim() !== '') {
         const cleanTitle = bannerText.replace(/[A-Za-z0-9'":\\-]/g, ' ').replace(/\s+/g, ' ').trim() || 'រឿងភាគចិននិយាយខ្មែរ';
         const fontPath = '/usr/share/fonts/truetype/noto/NotoSansKhmer-Bold.ttf';
@@ -258,4 +258,4 @@ const PORT = process.env.PORT || 10000;
 app.listen(PORT, '0.0.0.0', () => {
   console.log(`kungSao168 translateKhmer running on port ${PORT}`);
 });
-    
+      
