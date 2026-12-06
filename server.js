@@ -226,7 +226,12 @@ app.get('/api/status/:partId', (req, res) => {
   res.json(job);
 });
 
+// 4. ផ្លូវសម្រាប់ Render ពិនិត្យសុខភាព Server (Health Check)
+app.get('/api/health', (req, res) => {
+  res.status(200).json({ ok: true });
+});
+
 app.listen(PORT, () => {
   console.log(`kungSao168 translateKhmer server running on port ${PORT}`);
 });
-                       
+  
