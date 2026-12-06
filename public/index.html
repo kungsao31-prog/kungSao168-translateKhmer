@@ -42,17 +42,13 @@
     }
     .tool-btn.active { border-color: #00f5d4; background: #1f3b5c; color: #00f5d4; }
 
-    /* ប្រអប់បញ្ចូលចំណងជើងរឿងរហ័សនៅលើអេក្រង់មេ */
-    .title-input-bar {
-      padding: 8px 14px 0;
-    }
+    .title-input-bar { padding: 8px 14px 0; }
     .title-input-bar input {
       width: 100%; background: #1c2541; border: 1.5px solid #00f5d4;
       color: #ffd166; font-weight: 700; border-radius: 8px; padding: 8px 12px;
       font-size: 13px; text-align: center;
     }
 
-    /* ផ្ទាំងបង្ហាញគំរូ 9:16 */
     .preview-section {
       display: flex; flex-direction: column; align-items: center; padding: 10px;
     }
@@ -71,7 +67,7 @@
       border: 1px solid rgba(255,209,102,0.4);
     }
     .preview-blur-box {
-      position: absolute; top: 68%; left: 0; right: 0; height: 14%;
+      position: absolute; top: 75%; left: 0; right: 0; height: 14%;
       background: rgba(0, 245, 212, 0.28);
       backdrop-filter: blur(6px);
       border-top: 1.5px dashed #00f5d4;
@@ -155,15 +151,14 @@
     </div>
   </div>
 
-  <!-- ប្រអប់វាយចំណងជើងរឿងខាងលើវីដេអូ -->
   <div class="title-input-bar">
-    <input type="text" id="quickStoryTitle" value="រឿងភាគចិននិយាយខ្មែរ - kungSao168" placeholder="វាយចំណងជើងរឿងខាងលើវីដេអូទីនេះ..." oninput="syncTitle(this.value)" />
+    <input type="text" id="quickStoryTitle" value="រឿងភាគចិននិយាយខ្មែរ" placeholder="វាយចំណងជើងរឿងជាអក្សរខ្មែរទីនេះ..." oninput="syncTitle(this.value)" />
   </div>
 
   <div class="preview-section">
     <div class="phone-frame" id="phoneFrame" onclick="togglePlayPreview()">
       <video id="previewVideo" playsinline></video>
-      <div class="preview-banner" id="previewBanner">រឿងភាគចិននិយាយខ្មែរ - kungSao168</div>
+      <div class="preview-banner" id="previewBanner">រឿងភាគចិននិយាយខ្មែរ</div>
       <div class="preview-blur-box" id="previewBlur">↕️ អូសរំកិលបិទអក្សរចិន</div>
     </div>
     <div class="blur-controls" id="blurSizeRow">
@@ -183,7 +178,7 @@
   <!-- Modal Keys -->
   <div class="modal" id="keyModal">
     <div class="modal-box">
-      <h3>🔑 ដាក់ API Keys (មួយបន្ទាត់មួយ Key គ្មានក្បៀស)</h3>
+      <h3>🔑 ដាក់ API Keys (មួយបន្ទាត់មួយ Key)</h3>
       <textarea id="keysInput" rows="6" placeholder="AQ.Ab8RN6...&#10;AIzaSy..."></textarea>
       <div class="modal-actions">
         <button class="btn-icon" onclick="closeModal('keyModal')">បិទ</button>
@@ -235,7 +230,7 @@
   let voiceGender = 'female';
   let splitSeconds = 60;
   let videoParts = [];
-  let blurTopPct = 68;
+  let blurTopPct = 75;
   let blurHeightPct = 14;
   let isProcessing = false;
 
@@ -247,7 +242,7 @@
   init();
 
   function syncTitle(val) {
-    document.getElementById('previewBanner').innerText = val || 'kungSao168 translateKhmer';
+    document.getElementById('previewBanner').innerText = val || 'រឿងភាគចិននិយាយខ្មែរ';
   }
 
   function setupDraggableBlur() {
@@ -289,7 +284,6 @@
 
   function saveKeys() {
     const raw = document.getElementById('keysInput').value;
-    // សម្អាតសញ្ញាក្បៀស និងដកឃ្លាដោយស្វ័យប្រវត្តិ
     apiKeys = raw.split(/[\n,]+/).map(k => k.trim()).filter(k => k.length > 15);
     document.getElementById('keysInput').value = apiKeys.join('\n');
     localStorage.setItem('kungsao168_keys', JSON.stringify(apiKeys));
@@ -444,5 +438,5 @@
   }
 </script>
 </body>
-        </html>
-          
+  </html>
+  
