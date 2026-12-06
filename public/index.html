@@ -11,7 +11,6 @@
       margin: 0; background: #0b132b; color: #ffffff;
       display: flex; flex-direction: column; min-height: 100vh;
     }
-    /* របារខាងលើ */
     .top-bar {
       background: #1c2541; padding: 10px 14px;
       display: flex; align-items: center; justify-content: space-between;
@@ -31,7 +30,6 @@
     }
     .btn-upload { background: #00bbf9; color: #0b132b; font-weight: 700; border: none; }
 
-    /* របារឧបករណ៍ Blur, Text, Sub, Split, Save */
     .toolbar {
       background: #141e38; padding: 8px;
       display: grid; grid-template-columns: repeat(5, 1fr); gap: 6px;
@@ -44,30 +42,39 @@
     }
     .tool-btn.active { border-color: #00f5d4; background: #1f3b5c; color: #00f5d4; }
 
-    /* ផ្ទាំងបង្ហាញគំរូ 9:16 */
+    /* ផ្ទាំងបង្ហាញគំរូ 9:16 និងប្រអប់ព្រិលដែលអាចអូសរំកិលបាន */
     .preview-section {
-      display: flex; flex-direction: column; align-items: center; padding: 12px;
+      display: flex; flex-direction: column; align-items: center; padding: 10px;
     }
     .phone-frame {
-      width: 175px; height: 310px; background: #000;
+      width: 190px; height: 338px; background: #000;
       border: 2px solid #5bc0be; border-radius: 14px;
       position: relative; overflow: hidden; box-shadow: 0 8px 20px rgba(0,0,0,0.6);
+      touch-action: none;
     }
-    .phone-frame video { width: 100%; height: 100%; object-fit: contain; }
+    .phone-frame video { width: 100%; height: 100%; object-fit: contain; pointer-events: none; }
     .preview-banner {
-      position: absolute; top: 18px; left: 6px; right: 6px;
+      position: absolute; top: 14px; left: 6px; right: 6px;
       background: rgba(0,0,0,0.65); color: #ffd166;
       font-size: 11px; font-weight: 700; text-align: center;
       padding: 4px 6px; border-radius: 6px; pointer-events: none;
     }
+    /* ប្រអប់ព្រិលអូសរំកិលបានដោយដៃ */
     .preview-blur-box {
-      position: absolute; bottom: 42px; left: 0; right: 0; height: 42px;
-      background: rgba(255,255,255,0.18); backdrop-filter: blur(6px);
+      position: absolute; top: 68%; left: 0; right: 0; height: 14%;
+      background: rgba(0, 245, 212, 0.28);
+      backdrop-filter: blur(6px);
+      border-top: 1.5px dashed #00f5d4;
+      border-bottom: 1.5px dashed #00f5d4;
       display: flex; align-items: center; justify-content: center;
-      font-size: 10px; color: #fff; pointer-events: none;
+      font-size: 10px; font-weight: 700; color: #fff;
+      cursor: ns-resize; user-select: none; touch-action: none;
     }
+    .blur-controls {
+      display: flex; align-items: center; gap: 8px; margin-top: 6px; font-size: 11px; color: #a8dadc;
+    }
+    .blur-controls input[type="range"] { width: 110px; margin: 0; }
 
-    /* ប៊ូតុងចាប់ផ្តើមបកប្រែទាំងអស់ */
     .main-action { padding: 0 14px 10px; }
     .btn-translate-all {
       width: 100%; padding: 12px; border-radius: 10px; border: none;
@@ -75,7 +82,6 @@
       color: #0b132b; font-size: 15px; font-weight: 700; cursor: pointer;
     }
 
-    /* បញ្ជីវីដេអូមួយកង់ៗ */
     .queue-list { padding: 0 14px 30px; display: flex; flex-direction: column; gap: 10px; }
     .queue-card {
       background: #1c2541; border: 1px solid #3a506b; border-radius: 10px; padding: 10px;
@@ -85,13 +91,12 @@
       width: 100%; height: 7px; background: #0b132b; border-radius: 6px; margin: 8px 0; overflow: hidden;
     }
     .progress-fill { height: 100%; width: 0%; background: #00f5d4; transition: width 0.3s; }
-    .q-footer { display: flex; justify-content: space-between; align-items: center; font-size: 11px; color: #a8dadc; }
+    .q-footer { display: flex; justify-content: space-between; align-items: center; font-size: 11px; color: #a8dadc; gap: 8px; }
     .btn-save {
       background: #06d6a0; color: #0b132b; font-weight: 700;
-      padding: 5px 12px; border-radius: 6px; text-decoration: none; font-size: 12px;
+      padding: 5px 12px; border-radius: 6px; text-decoration: none; font-size: 12px; white-space: nowrap;
     }
 
-    /* ផ្ទាំង Modal (ដាក់ Keys ច្រើន / កំណត់កាត់វីដេអូ / អក្សរ) */
     .modal {
       display: none; position: fixed; inset: 0; background: rgba(0,0,0,0.75);
       z-index: 100; align-items: center; justify-content: center; padding: 16px;
@@ -101,7 +106,7 @@
       width: 100%; max-width: 400px; padding: 16px;
     }
     .modal-box h3 { margin: 0 0 10px; font-size: 16px; color: #00f5d4; }
-    textarea, input, select {
+    textarea, input[type="text"], select {
       width: 100%; background: #0b132b; border: 1px solid #3a506b;
       color: #fff; border-radius: 8px; padding: 8px; margin-bottom: 10px; font-size: 13px;
     }
@@ -110,7 +115,6 @@
 </head>
 <body>
 
-  <!-- ១. របារខាងលើ -->
   <div class="top-bar">
     <div class="brand">
       <div class="brand-logo">168</div>
@@ -123,7 +127,6 @@
     </div>
   </div>
 
-  <!-- ២. របារឧបករណ៍ -->
   <div class="toolbar">
     <div class="tool-btn active" id="btnBlur" onclick="toggleBlur()">
       <span>💧</span><span>Blur ចិន</span>
@@ -135,37 +138,38 @@
       <span>🎙️</span><span id="voiceLabel">ស្រីមុំ</span>
     </div>
     <div class="tool-btn" onclick="openModal('splitModal')">
-      <span>✂️</span><span id="splitLabel">កាត់ 3នាទី</span>
+      <span>✂️</span><span id="splitLabel">កាត់ 2នាទី</span>
     </div>
-    <div class="tool-btn" onclick="saveSettings()">
-      <span>💾</span><span>រក្សាទុក</span>
+    <div class="tool-btn active" id="btnAutoRun" onclick="toggleAutoRun()">
+      <span>⚡</span><span id="autoLabel">អូតូ: បើក</span>
     </div>
   </div>
 
-  <!-- ៣. ផ្ទាំងបង្ហាញវីដេអូ 9:16 -->
   <div class="preview-section">
-    <div class="phone-frame">
-      <video id="previewVideo" controls playsinline></video>
+    <div class="phone-frame" id="phoneFrame" onclick="togglePlayPreview()">
+      <video id="previewVideo" playsinline></video>
       <div class="preview-banner" id="previewBanner">kungSao168 translateKhmer</div>
-      <div class="preview-blur-box" id="previewBlur">តំបន់ព្រាលអក្សរចិន</div>
+      <div class="preview-blur-box" id="previewBlur">↕️ អូសរំកិលបិទអក្សរចិន</div>
+    </div>
+    <div class="blur-controls" id="blurSizeRow">
+      <span>ទំហំប្រអប់ព្រិល៖</span>
+      <input type="range" id="blurHeightSlider" min="8" max="30" value="14" oninput="updateBlurHeight(this.value)" />
     </div>
   </div>
 
-  <!-- ៤. ប៊ូតុងចាប់ផ្តើមបកប្រែទាំងអស់ -->
   <div class="main-action">
     <button class="btn-translate-all" onclick="translateAllParts()">
       ⚡ បកប្រែទាំងអស់ (<span id="partCount">0</span> ភាគ)
     </button>
   </div>
 
-  <!-- ៥. បញ្ជីវីដេអូមួយកង់ៗ -->
   <div class="queue-list" id="queueList"></div>
 
-  <!-- Modal ដាក់ API Keys ច្រើន -->
+  <!-- Modal Keys -->
   <div class="modal" id="keyModal">
     <div class="modal-box">
       <h3>🔑 ដាក់ Gemini API Keys ច្រើន (មួយបន្ទាត់មួយ Key)</h3>
-      <textarea id="keysInput" rows="6" placeholder="AIzaSy...&#10;AIzaSy...&#10;AIzaSy..."></textarea>
+      <textarea id="keysInput" rows="6" placeholder="AIzaSy...&#10;AIzaSy..."></textarea>
       <div class="modal-actions">
         <button class="btn-icon" onclick="closeModal('keyModal')">បិទ</button>
         <button class="btn-icon btn-upload" onclick="saveKeys()">រក្សាទុក Keys</button>
@@ -173,16 +177,15 @@
     </div>
   </div>
 
-  <!-- Modal កំណត់កាត់វីដេអូមួយកង់ៗ -->
+  <!-- Modal Split -->
   <div class="modal" id="splitModal">
     <div class="modal-box">
       <h3>✂️ កំណត់កាត់វីដេអូមួយកង់ៗស្វ័យប្រវត្តិ</h3>
       <select id="splitSelect">
-        <option value="0">មិនកាត់ (រក្សាទុកវីដេអូទាំងមូល)</option>
-        <option value="60">កាត់ ១ នាទី (60 វិនាទី / ១ភាគ)</option>
-        <option value="120">កាត់ ២ នាទី (120 វិនាទី / ១ភាគ)</option>
-        <option value="180" selected>កាត់ ៣ នាទី (180 វិនាទី / ១ភាគ)</option>
-        <option value="300">កាត់ ៥ នាទី (300 វិនាទី / ១ភាគ)</option>
+        <option value="0">មិនកាត់ (រក្សាទុកទាំងមូល)</option>
+        <option value="60">កាត់ ១ នាទី (លឿនបំផុត - 60 វិនាទី)</option>
+        <option value="120" selected>កាត់ ២ នាទី (120 វិនាទី / ១ភាគ)</option>
+        <option value="180">កាត់ ៣ នាទី (180 វិនាទី / ១ភាគ)</option>
       </select>
       <div class="modal-actions">
         <button class="btn-icon btn-upload" onclick="applySplitSetting()">យល់ព្រម</button>
@@ -190,11 +193,11 @@
     </div>
   </div>
 
-  <!-- Modal កំណត់អក្សររត់លើវីដេអូ -->
+  <!-- Modal Text -->
   <div class="modal" id="textModal">
     <div class="modal-box">
       <h3>🔤 ដាក់ចំណងជើង ឬអក្សររត់លើវីដេអូ</h3>
-      <input type="text" id="bannerTextInput" value="kungSao168 translateKhmer" placeholder="សរសេរចំណងជើងរឿង..." />
+      <input type="text" id="bannerTextInput" value="kungSao168 translateKhmer" />
       <select id="bannerColorInput">
         <option value="yellow">ពណ៌លឿង (Yellow)</option>
         <option value="white">ពណ៌ស (White)</option>
@@ -214,15 +217,55 @@
 <script>
   let apiKeys = JSON.parse(localStorage.getItem('kungsao168_keys') || '[]');
   let enableBlur = true;
+  let autoRun = true;
   let voiceGender = 'female';
-  let splitSeconds = 180;
+  let splitSeconds = 120;
   let videoParts = [];
+  let blurTopPct = 68;
+  let blurHeightPct = 14;
+  let isProcessing = false;
 
   function init() {
     document.getElementById('keysInput').value = apiKeys.join('\n');
     document.getElementById('keyCount').innerText = apiKeys.length;
+    setupDraggableBlur();
   }
   init();
+
+  // មុខងារអូសរំកិលប្រអប់ព្រិលឡើងចុះដោយម្រាមដៃ ឬ Mouse
+  function setupDraggableBlur() {
+    const box = document.getElementById('previewBlur');
+    const frame = document.getElementById('phoneFrame');
+    let dragging = false;
+
+    const onMove = (clientY) => {
+      if (!dragging) return;
+      const rect = frame.getBoundingClientRect();
+      let relY = clientY - rect.top - (box.offsetHeight / 2);
+      let pct = (relY / rect.height) * 100;
+      pct = Math.max(5, Math.min(100 - blurHeightPct, pct));
+      blurTopPct = Math.round(pct);
+      box.style.top = blurTopPct + '%';
+    };
+
+    box.addEventListener('touchstart', (e) => { dragging = true; e.stopPropagation(); }, { passive: true });
+    window.addEventListener('touchmove', (e) => { if (dragging) onMove(e.touches[0].clientY); }, { passive: true });
+    window.addEventListener('touchend', () => { dragging = false; });
+
+    box.addEventListener('mousedown', (e) => { dragging = true; e.stopPropagation(); });
+    window.addEventListener('mousemove', (e) => { if (dragging) onMove(e.clientY); });
+    window.addEventListener('mouseup', () => { dragging = false; });
+  }
+
+  function updateBlurHeight(val) {
+    blurHeightPct = parseInt(val, 10);
+    document.getElementById('previewBlur').style.height = blurHeightPct + '%';
+  }
+
+  function togglePlayPreview() {
+    const v = document.getElementById('previewVideo');
+    if (v.src) v.paused ? v.play() : v.pause();
+  }
 
   function openModal(id) { document.getElementById(id).style.display = 'flex'; }
   function closeModal(id) { document.getElementById(id).style.display = 'none'; }
@@ -239,6 +282,13 @@
     enableBlur = !enableBlur;
     document.getElementById('btnBlur').classList.toggle('active', enableBlur);
     document.getElementById('previewBlur').style.display = enableBlur ? 'flex' : 'none';
+    document.getElementById('blurSizeRow').style.display = enableBlur ? 'flex' : 'none';
+  }
+
+  function toggleAutoRun() {
+    autoRun = !autoRun;
+    document.getElementById('btnAutoRun').classList.toggle('active', autoRun);
+    document.getElementById('autoLabel').innerText = autoRun ? 'អូតូ: បើក' : 'អូតូ: បិទ';
   }
 
   function toggleVoice() {
@@ -262,19 +312,14 @@
     closeModal('textModal');
   }
 
-  function saveSettings() {
-    saveKeys();
-    alert('បានរក្សាទុកការកំណត់របស់ kungSao168 translateKhmer រួចរាល់!');
-  }
-
-  // បញ្ចូលវីដេអូ និងកាត់មួយកង់ៗស្វ័យប្រវត្តិ
+  // ដាក់វីដេអូចូលភ្លាម -> កាត់មួយកង់ៗ -> បកប្រែស្វ័យប្រវត្តិភ្លាមៗ!
   async function handleVideoSelect(e) {
     const file = e.target.files[0];
     if (!file) return;
 
     document.getElementById('previewVideo').src = URL.createObjectURL(file);
     const queueList = document.getElementById('queueList');
-    queueList.innerHTML = '<div class="queue-card">⏳ កំពុងបង្ហោះ និងកាត់វីដេអូមួយកង់ៗដោយស្វ័យប្រវត្តិ...</div>';
+    queueList.innerHTML = '<div class="queue-card">⚡ កំពុងបង្ហោះ និងកាត់វីដេអូយ៉ាងលឿន...</div>';
 
     const formData = new FormData();
     formData.append('video', file);
@@ -286,11 +331,17 @@
       if (data.success) {
         videoParts = data.parts;
         renderQueue();
+        // បើកដំណើរការបកប្រែស្វ័យប្រវត្តិភ្លាមៗដោយមិនបាច់រង់ចាំ!
+        if (autoRun && apiKeys.length > 0) {
+          translateAllParts();
+        } else if (apiKeys.length === 0) {
+          openModal('keyModal');
+        }
       } else {
-        alert('កំហុស៖ ' + data.error);
+        queueList.innerHTML = `<div class="queue-card">❌ កំហុស៖ ${data.error}</div>`;
       }
     } catch (err) {
-      alert('មិនអាចភ្ជាប់ទៅកាន់ Server បានទេ៖ ' + err.message);
+      queueList.innerHTML = `<div class="queue-card">❌ មិនអាចភ្ជាប់ Server បាន៖ ${err.message}</div>`;
     }
   }
 
@@ -305,68 +356,79 @@
         </div>
         <div class="progress-bar"><div class="progress-fill" id="bar_${p.id}"></div></div>
         <div class="q-footer">
-          <span id="step_${p.id}">រង់ចាំបកប្រែ...</span>
+          <span id="step_${p.id}">រង់ចាំ...</span>
           <span id="action_${p.id}"></span>
         </div>
       </div>
     `).join('');
   }
 
-  // ចាប់ផ្តើមបកប្រែគ្រប់កង់ទាំងអស់ម្តងមួយៗដោយស្វ័យប្រវត្តិ
   async function translateAllParts() {
+    if (isProcessing) return;
     if (apiKeys.length === 0) {
-      alert('សូមចុចប៊ូតុង Keys ខាងលើ ដើម្បីដាក់ Gemini API Keys ជាមុនសិន!');
       openModal('keyModal');
       return;
     }
-    if (videoParts.length === 0) {
-      alert('សូមបញ្ចូលវីដេអូជាមុនសិន!');
-      return;
-    }
+    if (videoParts.length === 0) return;
 
+    isProcessing = true;
     for (const part of videoParts) {
       await processSinglePart(part);
     }
+    isProcessing = false;
   }
 
   function processSinglePart(part) {
     return new Promise(async (resolve) => {
-      await fetch('/api/process-part', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          partId: part.id,
-          filePath: part.filePath,
-          name: part.name,
-          apiKeys,
-          voice: voiceGender,
-          enableBlur,
-          bannerText: document.getElementById('bannerTextInput').value,
-          bannerColor: document.getElementById('bannerColorInput').value,
-          scrollAnim: document.getElementById('scrollAnimInput').value
-        })
-      });
+      try {
+        await fetch('/api/process-part', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            partId: part.id,
+            filePath: part.filePath,
+            apiKeys,
+            voice: voiceGender,
+            enableBlur,
+            blurTopPct,
+            blurHeightPct,
+            bannerText: document.getElementById('bannerTextInput').value,
+            bannerColor: document.getElementById('bannerColorInput').value,
+            scrollAnim: document.getElementById('scrollAnimInput').value
+          })
+        });
+      } catch (e) {
+        document.getElementById(`step_${part.id}`).innerText = 'បរាជ័យការតភ្ជាប់';
+        resolve();
+        return;
+      }
 
       const timer = setInterval(async () => {
-        const res = await fetch(`/api/status/${part.id}`);
-        const st = await res.json();
-        document.getElementById(`pct_${part.id}`).innerText = `${st.progress || 0}%`;
-        document.getElementById(`bar_${part.id}`).style.width = `${st.progress || 0}%`;
-        document.getElementById(`step_${part.id}`).innerText = st.step || '';
+        try {
+          const res = await fetch(`/api/status/${part.id}`);
+          const st = await res.json();
+          document.getElementById(`pct_${part.id}`).innerText = `${st.progress || 0}%`;
+          document.getElementById(`bar_${part.id}`).style.width = `${st.progress || 0}%`;
+          document.getElementById(`step_${part.id}`).innerText = st.step || 'កំពុងដំណើរការ...';
 
-        if (st.status === 'done') {
+          if (st.status === 'done') {
+            clearInterval(timer);
+            document.getElementById(`action_${part.id}`).innerHTML =
+              `<a class="btn-save" href="${st.outputUrl}" download="${part.name}">⬇️ Save</a>`;
+            resolve();
+          } else if (st.status === 'error') {
+            clearInterval(timer);
+            resolve();
+          }
+        } catch (err) {
           clearInterval(timer);
-          document.getElementById(`action_${part.id}`).innerHTML =
-            `<a class="btn-save" href="${st.outputUrl}" download="${part.name}">⬇️ Save</a>`;
-          resolve();
-        } else if (st.status === 'error') {
-          clearInterval(timer);
+          document.getElementById(`step_${part.id}`).innerText = 'Server ផ្អាកដំណើរការបណ្តោះអាសន្ន';
           resolve();
         }
-      }, 2500);
+      }, 2000);
     });
   }
 </script>
 </body>
-      </html>
+  </html>
   
