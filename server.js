@@ -23,7 +23,8 @@ const jobs = {};
 
 // ហៅ Gemini API ដោយផ្ទាល់តាម REST (ស្គាល់ទាំងឃី AQ.Ab8RN... និង AIzaSy...)
 async function callGeminiUniversal(keys, prompt, audioBase64 = null, mimeType = 'audio/mp3') {
-  const models = ['gemini-2.5-flash', 'gemini-2.5-flash-lite'];
+    const models = ['gemini-3.5-flash-lite', 'gemini-3.5-flash', 'gemini-2.5-flash'];
+  
   let lastError = null;
 
   for (let k = 0; k < keys.length; k++) {
