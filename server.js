@@ -6,7 +6,6 @@ const path = require('path');
 const { exec } = require('child_process');
 const util = require('util');
 const execPromise = util.promisify(exec);
-const { GoogleGenerativeAI } = require('@google/generative-ai');
 const { MsEdgeTTS, OUTPUT_FORMAT } = require('msedge-tts');
 
 const app = express();
@@ -22,25 +21,36 @@ if (!fs.existsSync(OUTPUT_DIR)) fs.mkdirSync(OUTPUT_DIR, { recursive: true });
 const upload = multer({ dest: UPLOAD_DIR });
 const jobs = {};
 
-// ប្រើម៉ូដែល Gemini ផ្លូវការដែលលឿនបំផុត និងប្តូរ Key ស្វ័យប្រវត្តិ
-async function callGeminiFast(keys, prompt, audioBase64 = null, mimeType = 'audio/mp3') {
+// ហៅ Gemini API ដោយផ្ទាល់តាម REST (ស្គាល់ទាំងឃី AQ.Ab8RN... និង AIzaSy...)
+async function callGeminiUniversal(keys, prompt, audioBase64 = null, mimeType = 'audio/mp3') {
   const models = ['gemini-2.5-flash', 'gemini-2.5-flash-lite'];
   let lastError = null;
 
   for (let k = 0; k < keys.length; k++) {
-    const apiKey = keys[k].trim();
-    if (!apiKey || !apiKey.startsWith('AIza')) continue;
-    const genAI = new GoogleGenerativeAI(apiKey);
+    // សម្អាតសញ្ញាក្បៀស ឬដកឃ្លាដែលអាចជាប់មកជាមួយ Key
+    const apiKey = keys[k].replace(/^,+|,+$/g, '').trim();
+    if (!apiKey || apiKey.length < 15) continue;
 
     for (const modelName of models) {
       try {
-        const model = genAI.getGenerativeModel({ model: modelName });
+        const url = `https://generativelanguage.googleapis.com/v1beta/models/${modelName}:generateContent?key=${encodeURIComponent(apiKey)}`;
         const parts = [{ text: prompt }];
         if (audioBase64) {
-          parts.push({ inlineData: { data: audioBase64, mimeType } });
+          parts.push({ inline_data: { mime_type: mimeType, data: audioBase64 } });
         }
-        const result = await model.generateContent(parts);
-        const text = result.response.text();
+
+        const response = await fetch(url, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ contents: [{ parts }] })
+        });
+
+        const data = await response.json();
+        if (!response.ok) {
+          throw new Error(data?.error?.message || `HTTP ${response.status}`);
+        }
+
+        const text = data?.candidates?.[0]?.content?.parts?.[0]?.text;
         if (text && text.trim()) return text.trim();
       } catch (err) {
         lastError = err;
@@ -48,10 +58,10 @@ async function callGeminiFast(keys, prompt, audioBase64 = null, mimeType = 'audi
       }
     }
   }
-  throw new Error(lastError?.message || 'សូមពិនិត្យ Gemini API Key (ត្រូវផ្តើមដោយ AIzaSy...)');
+  throw new Error(lastError?.message || 'ឃីទាំងអស់មិនដំណើរការ សូមពិនិត្យម្តងទៀត');
 }
 
-// ១. កាត់វីដេអូមួយកង់ៗយ៉ាងលឿនបំផុត
+// ១. កាត់វីដេអូមួយកង់ៗយ៉ាងលឿន
 app.post('/api/upload-and-split', upload.single('video'), async (req, res) => {
   try {
     if (!req.file) return res.status(400).json({ error: 'សូមជ្រើសរើសវីដេអូ' });
@@ -91,7 +101,7 @@ app.post('/api/upload-and-split', upload.single('video'), async (req, res) => {
   }
 });
 
-// ២. បកប្រែ និងបញ្ចូលសំឡេងខ្មែរ (កាត់បន្ថយការប្រើប្រាស់ RAM ឱ្យនៅកម្រិតទាបបំផុត)
+// ២. បកប្រែ និងផលិតវីដេអូ 9:16 + ដាក់ចំណងជើងរឿងខាងលើវីដេអូ + ប្រអប់ព្រិល
 app.post('/api/process-part', async (req, res) => {
   const {
     partId, filePath, apiKeys, voice, enableBlur,
@@ -99,7 +109,7 @@ app.post('/api/process-part', async (req, res) => {
   } = req.body;
 
   if (!apiKeys || apiKeys.length === 0) {
-    return res.status(400).json({ error: 'សូមដាក់ Gemini API Key យ៉ាងតិច ១!' });
+    return res.status(400).json({ error: 'សូមដាក់ API Key យ៉ាងតិច ១!' });
   }
 
   jobs[partId] = { status: 'processing', progress: 15, step: '1/4 ដកស្រង់សំឡេង...', outputUrl: null };
@@ -121,8 +131,8 @@ app.post('/api/process-part', async (req, res) => {
       jobs[partId] = { status: 'processing', progress: 40, step: '2/4 AI កំពុងបកប្រែជាខ្មែរ...' };
       let audioBase64 = fs.readFileSync(audioPath).toString('base64');
       const prompt = `ស្តាប់សំឡេងនេះ រួចបកប្រែជាភាសាខ្មែរសម្រាប់និយាយបញ្ចូលសំឡេងរឿងឱ្យបានខ្លីខ្លឹម រលូន និងធម្មជាតិ។ ផ្តល់តែអត្ថបទខ្មែរសុទ្ធ មិនបាច់ដាក់ម៉ោងទេ។`;
-      const khmerScript = await callGeminiFast(apiKeys, prompt, audioBase64, 'audio/mp3');
-      audioBase64 = null; // លុបចេញពី RAM ភ្លាមៗ
+      const khmerScript = await callGeminiUniversal(apiKeys, prompt, audioBase64, 'audio/mp3');
+      audioBase64 = null;
 
       jobs[partId] = { status: 'processing', progress: 70, step: '3/4 បង្កើតសំឡេងខ្មែរ...' };
       const selectedVoice = voice === 'male' ? 'km-KH-PisethNeural' : 'km-KH-SreymomNeural';
@@ -149,14 +159,15 @@ app.post('/api/process-part', async (req, res) => {
         filters.push(`split[main][blur];[blur]crop=720:${hPx}:0:${yPx},boxblur=20:5[blurred];[main][blurred]overlay=0:${yPx}`);
       }
 
+      // ដាក់ចំណងជើងរឿងខាងលើវីដេអូ (Top Title Banner)
       if (bannerText && bannerText.trim() !== '') {
-        const safeText = bannerText.replace(/['":]/g, '');
+        const safeText = bannerText.replace(/['":\\]/g, ' ').trim();
         const fontPath = '/usr/share/fonts/truetype/noto/NotoSansKhmer-Bold.ttf';
         const fontOpt = fs.existsSync(fontPath) ? `fontfile=${fontPath}:` : '';
-        let yPos = '60';
+        let yPos = '65';
         if (scrollAnim === 'scroll_up') yPos = 'h-mod(t*60\\,h)';
         if (scrollAnim === 'scroll_down') yPos = 'mod(t*60\\,h)';
-        filters.push(`drawtext=${fontOpt}text='${safeText}':fontcolor=${bannerColor || 'yellow'}:fontsize=34:x=(w-text_w)/2:y=${yPos}:box=1:boxcolor=black@0.55:boxborderw=10`);
+        filters.push(`drawtext=${fontOpt}text='${safeText}':fontcolor=${bannerColor || 'yellow'}:fontsize=36:x=(w-text_w)/2:y=${yPos}:box=1:boxcolor=black@0.75:boxborderw=14`);
       }
 
       const filterComplex = filters.join(',');
@@ -195,4 +206,4 @@ const PORT = process.env.PORT || 10000;
 app.listen(PORT, '0.0.0.0', () => {
   console.log(`kungSao168 translateKhmer running on port ${PORT}`);
 });
-                                             
+   
