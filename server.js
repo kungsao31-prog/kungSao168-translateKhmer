@@ -22,14 +22,14 @@ if (!fs.existsSync(OUTPUT_DIR)) fs.mkdirSync(OUTPUT_DIR, { recursive: true });
 const upload = multer({ dest: UPLOAD_DIR });
 const jobs = {};
 
-// ប្តូរ API Keys ស្វ័យប្រវត្តិ និងប្រើម៉ូដែលលឿនបំផុត
+// ប្រើម៉ូដែល Gemini ផ្លូវការដែលលឿនបំផុត និងប្តូរ Key ស្វ័យប្រវត្តិ
 async function callGeminiFast(keys, prompt, audioBase64 = null, mimeType = 'audio/mp3') {
-  const models = ['gemini-2.5-flash', 'gemini-2.5-flash-lite', 'gemini-3.5-flash', 'gemini-3.8-flash'];
+  const models = ['gemini-2.5-flash', 'gemini-2.5-flash-lite'];
   let lastError = null;
 
   for (let k = 0; k < keys.length; k++) {
     const apiKey = keys[k].trim();
-    if (!apiKey) continue;
+    if (!apiKey || !apiKey.startsWith('AIza')) continue;
     const genAI = new GoogleGenerativeAI(apiKey);
 
     for (const modelName of models) {
@@ -48,10 +48,10 @@ async function callGeminiFast(keys, prompt, audioBase64 = null, mimeType = 'audi
       }
     }
   }
-  throw new Error(lastError?.message || 'API Key អស់កូតា ឬមានបញ្ហាការតភ្ជាប់');
+  throw new Error(lastError?.message || 'សូមពិនិត្យ Gemini API Key (ត្រូវផ្តើមដោយ AIzaSy...)');
 }
 
-// ១. កាត់វីដេអូមួយកង់ៗយ៉ាងលឿនបំផុត (Stream Copy មិនបាច់ Render ឡើងវិញ)
+// ១. កាត់វីដេអូមួយកង់ៗយ៉ាងលឿនបំផុត
 app.post('/api/upload-and-split', upload.single('video'), async (req, res) => {
   try {
     if (!req.file) return res.status(400).json({ error: 'សូមជ្រើសរើសវីដេអូ' });
@@ -91,7 +91,7 @@ app.post('/api/upload-and-split', upload.single('video'), async (req, res) => {
   }
 });
 
-// ២. បកប្រែ និងបញ្ចូលសំឡេងខ្មែរលឿនរហ័ស + ប្រើទីតាំង Blur ដែលអ្នកប្រើរំកិល
+// ២. បកប្រែ និងបញ្ចូលសំឡេងខ្មែរ (កាត់បន្ថយការប្រើប្រាស់ RAM ឱ្យនៅកម្រិតទាបបំផុត)
 app.post('/api/process-part', async (req, res) => {
   const {
     partId, filePath, apiKeys, voice, enableBlur,
@@ -102,7 +102,7 @@ app.post('/api/process-part', async (req, res) => {
     return res.status(400).json({ error: 'សូមដាក់ Gemini API Key យ៉ាងតិច ១!' });
   }
 
-  jobs[partId] = { status: 'processing', progress: 15, step: '1/4 ដកស្រង់សំឡេងរហ័ស...', outputUrl: null };
+  jobs[partId] = { status: 'processing', progress: 15, step: '1/4 ដកស្រង់សំឡេង...', outputUrl: null };
   res.json({ success: true, partId });
 
   (async () => {
@@ -116,13 +116,13 @@ app.post('/api/process-part', async (req, res) => {
         throw new Error('ឯកសារវីដេអូត្រូវបានសម្អាត សូមបញ្ចូលវីដេអូម្តងទៀត');
       }
 
-      // បង្រួមសំឡេងឱ្យតូចបំផុត (8kHz mono 16k bitrate) ដើម្បីឱ្យ AI បកប្រែលឿនក្នុង 2-3 វិនាទី
       await execPromise(`ffmpeg -y -i "${filePath}" -vn -acodec libmp3lame -ar 8000 -ac 1 -b:a 16k "${audioPath}"`);
 
       jobs[partId] = { status: 'processing', progress: 40, step: '2/4 AI កំពុងបកប្រែជាខ្មែរ...' };
-      const audioBase64 = fs.readFileSync(audioPath).toString('base64');
+      let audioBase64 = fs.readFileSync(audioPath).toString('base64');
       const prompt = `ស្តាប់សំឡេងនេះ រួចបកប្រែជាភាសាខ្មែរសម្រាប់និយាយបញ្ចូលសំឡេងរឿងឱ្យបានខ្លីខ្លឹម រលូន និងធម្មជាតិ។ ផ្តល់តែអត្ថបទខ្មែរសុទ្ធ មិនបាច់ដាក់ម៉ោងទេ។`;
       const khmerScript = await callGeminiFast(apiKeys, prompt, audioBase64, 'audio/mp3');
+      audioBase64 = null; // លុបចេញពី RAM ភ្លាមៗ
 
       jobs[partId] = { status: 'processing', progress: 70, step: '3/4 បង្កើតសំឡេងខ្មែរ...' };
       const selectedVoice = voice === 'male' ? 'km-KH-PisethNeural' : 'km-KH-SreymomNeural';
@@ -141,10 +141,9 @@ app.post('/api/process-part', async (req, res) => {
         `scale=720:1280:force_original_aspect_ratio=decrease,pad=720:1280:(ow-iw)/2:(oh-ih)/2:black`
       ];
 
-      // គណនាទីតាំង Blur តាមការអូសរំកិលរបស់អ្នកប្រើ (គិតជា % នៃកម្ពស់ 1280px)
       if (enableBlur) {
-        const topPct = Math.max(0, Math.min(90, parseFloat(blurTopPct || 70)));
-        const hPct = Math.max(5, Math.min(40, parseFloat(blurHeightPct || 13)));
+        const topPct = Math.max(0, Math.min(90, parseFloat(blurTopPct || 68)));
+        const hPct = Math.max(5, Math.min(40, parseFloat(blurHeightPct || 14)));
         const yPx = Math.round((topPct / 100) * 1280);
         const hPx = Math.round((hPct / 100) * 1280);
         filters.push(`split[main][blur];[blur]crop=720:${hPx}:0:${yPx},boxblur=20:5[blurred];[main][blurred]overlay=0:${yPx}`);
@@ -161,7 +160,7 @@ app.post('/api/process-part', async (req, res) => {
       }
 
       const filterComplex = filters.join(',');
-      const renderCmd = `ffmpeg -y -i "${filePath}" -i "${ttsPath}" -filter_complex "${filterComplex}[v]" -map "[v]" -map 1:a -c:v libx264 -preset ultrafast -crf 28 -threads 2 -c:a aac -b:a 96k -shortest "${outPath}"`;
+      const renderCmd = `ffmpeg -y -i "${filePath}" -i "${ttsPath}" -filter_complex "${filterComplex}[v]" -map "[v]" -map 1:a -c:v libx264 -preset ultrafast -crf 28 -threads 1 -c:a aac -b:a 96k -shortest "${outPath}"`;
       await execPromise(renderCmd);
 
       [filePath, audioPath, ttsPath].forEach(p => { if (fs.existsSync(p)) fs.unlinkSync(p); });
@@ -177,7 +176,7 @@ app.post('/api/process-part', async (req, res) => {
       jobs[partId] = {
         status: 'error',
         progress: 0,
-        step: 'បរាជ័យ៖ ' + (err?.message || 'Server ពេញ RAM ឬអស់កូតា')
+        step: 'បរាជ័យ៖ ' + (err?.message || 'សូមពិនិត្យ API Key')
       };
     }
   })();
@@ -185,7 +184,7 @@ app.post('/api/process-part', async (req, res) => {
 
 app.get('/api/status/:partId', (req, res) => {
   if (!jobs[req.params.partId]) {
-    return res.json({ status: 'error', progress: 0, step: 'Server បាន Restart ដោយសារវីដេអូធំពេក សូមកាត់ភាគខ្លីជាងនេះ (1-2 នាទី)' });
+    return res.json({ status: 'error', progress: 0, step: 'Server បាន Restart សូមកាត់ ១ នាទី/ភាគ' });
   }
   res.json(jobs[req.params.partId]);
 });
@@ -196,4 +195,4 @@ const PORT = process.env.PORT || 10000;
 app.listen(PORT, '0.0.0.0', () => {
   console.log(`kungSao168 translateKhmer running on port ${PORT}`);
 });
-  
+                                             
