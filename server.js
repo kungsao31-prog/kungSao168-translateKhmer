@@ -6,10 +6,10 @@ const multer = require('multer');
 const cors = require('cors');
 const fs = require('fs');
 const path = require('path');
+const crypto = require('crypto');
 const { execFile } = require('child_process');
 const { promisify } = require('util');
 const { MsEdgeTTS, OUTPUT_FORMAT } = require('msedge-tts');
-const crypto = require('crypto');
 
 const execFileAsync = promisify(execFile);
 const app = express();
@@ -49,14 +49,13 @@ const jobs = Object.create(null);
 function safeDelete(file) {
   try {
     if (file && fs.existsSync(file)) fs.unlinkSync(file);
-  } catch (e) {
-    console.error('Cleanup error:', e.message);
+  } catch (err) {
+    console.error('Cleanup error:', err.message);
   }
 }
 
 function isUploadPath(file) {
   if (!file || typeof file !== 'string') return false;
-
   const resolved = path.resolve(file);
   return resolved.startsWith(UPLOAD_DIR + path.sep);
 }
@@ -109,8 +108,6 @@ function getApiKeys(bodyKeys) {
 
 // --------------------------------------------------
 // GEMINI API
-// AQ. keys use x-goog-api-key.
-// Do not send the key in the URL.
 // --------------------------------------------------
 
 async function callGeminiUniversal(
@@ -122,13 +119,10 @@ async function callGeminiUniversal(
   const apiKeys = getApiKeys(keys);
 
   if (!apiKeys.length) {
-    throw new Error(
-      'មិនមាន API Key។ សូមកំណត់ GEMINI_API_KEY ក្នុង Render។'
-    );
+    throw new Error('មិនមាន API Key។ សូមកំណត់ GEMINI_API_KEY ក្នុង Render។');
   }
 
   const model = process.env.GEMINI_MODEL || 'gemini-3.8-flash';
-
   let lastError = '';
 
   for (let i = 0; i < apiKeys.length; i++) {
@@ -147,10 +141,7 @@ async function callGeminiUniversal(
       }
 
       const controller = new AbortController();
-      const timeout = setTimeout(
-        () => controller.abort(),
-        180000
-      );
+      const timeout = setTimeout(() => controller.abort(), 180000);
 
       let response;
 
@@ -183,14 +174,12 @@ async function callGeminiUniversal(
       const data = await response.json();
 
       if (!response.ok) {
-        lastError =
-          data?.error?.message ||
+        lastError = data?.error?.message ||
           `Gemini HTTP ${response.status}`;
 
         console.error(
           `Gemini Key #${i + 1}: HTTP ${response.status}: ${lastError}`
         );
-
         continue;
       }
 
@@ -205,8 +194,7 @@ async function callGeminiUniversal(
         return result;
       }
 
-      lastError =
-        data?.promptFeedback?.blockReason ||
+      lastError = data?.promptFeedback?.blockReason ||
         'AI មិនបានបញ្ជូនអត្ថបទត្រឡប់មកវិញ';
 
     } catch (err) {
@@ -287,13 +275,11 @@ app.post(
         }
 
         files.forEach((name, index) => {
-          const filePath = path.join(UPLOAD_DIR, name);
-
           parts.push({
             id: `${batchId}_${index + 1}`,
             name:
               `${originalName}_ភាគ${String(index + 1).padStart(2, '0')}.mp4`,
-            filePath
+            filePath: path.join(UPLOAD_DIR, name)
           });
         });
 
@@ -323,7 +309,6 @@ app.post(
 
     } catch (err) {
       safeDelete(sourcePath);
-
       console.error('Upload error:', err);
 
       return res.status(500).json({
@@ -334,7 +319,7 @@ app.post(
 );
 
 // --------------------------------------------------
-// PROCESS VIDEO
+// PROCESS PART
 // --------------------------------------------------
 
 app.post('/api/process-part', async (req, res) => {
@@ -384,7 +369,6 @@ app.post('/api/process-part', async (req, res) => {
     outputUrl: null
   };
 
-  // ឆ្លើយតបទៅ Frontend មុនចាប់ផ្ដើមការងារធ្ងន់
   res.json({
     success: true,
     partId
@@ -414,7 +398,7 @@ app.post('/api/process-part', async (req, res) => {
 });
 
 // --------------------------------------------------
-// MAIN PROCESS
+// MAIN VIDEO PROCESS
 // --------------------------------------------------
 
 async function processVideo(options) {
@@ -439,10 +423,7 @@ async function processVideo(options) {
 
   const outputPath = path.join(OUTPUT_DIR, outputName);
 
-  const temporaryFiles = [
-    audioPath,
-    mergedTtsPath
-  ];
+  const temporaryFiles = [audioPath, mergedTtsPath];
 
   function update(progress, step) {
     jobs[partId] = {
@@ -458,7 +439,7 @@ async function processVideo(options) {
       throw new Error('រកមិនឃើញវីដេអូដើម');
     }
 
-    // 1. Extract audio
+    // 1. Extract source audio
     update(10, '1/4 កំពុងដកស្រង់សំឡេង...');
 
     await execFileAsync('ffmpeg', [
@@ -479,7 +460,7 @@ async function processVideo(options) {
       throw new Error('FFmpeg មិនអាចដកស្រង់សំឡេងបាន');
     }
 
-    // 2. AI Translation
+    // 2. AI translation
     update(30, '2/4 AI កំពុងស្តាប់ និងបកប្រែភាសាខ្មែរ...');
 
     const audioBase64 = fs.readFileSync(audioPath).toString('base64');
@@ -508,7 +489,6 @@ async function processVideo(options) {
       'audio/mpeg'
     );
 
-    // បញ្ចេញ memory សំឡេងក្រោយពេលបញ្ចប់ការហៅ AI
     const segments = [];
     const lineRegex =
       /\[(\d{1,2}:\d{2}(?::\d{2})?)\]\s*(.+)/g;
@@ -517,9 +497,7 @@ async function processVideo(options) {
 
     while ((match = lineRegex.exec(rawLines)) !== null) {
       const startSec = parseTimeToSec(match[1]);
-      const text = match[2]
-        .replace(/[*#_]/g, '')
-        .trim();
+      const text = match[2].replace(/[*#_]/g, '').trim();
 
       if (text) {
         segments.push({ startSec, text });
@@ -527,9 +505,7 @@ async function processVideo(options) {
     }
 
     if (!segments.length) {
-      const cleanText = rawLines
-        .replace(/[*#_]/g, '')
-        .trim();
+      const cleanText = rawLines.replace(/[*#_]/g, '').trim();
 
       if (cleanText) {
         segments.push({
@@ -541,16 +517,15 @@ async function processVideo(options) {
       }
     }
 
-    // 3. Khmer TTS
+    // 3. Khmer voice generation
     update(
       55,
       `3/4 កំពុងបង្កើតសំឡេងខ្មែរ ${segments.length} ឃ្លា...`
     );
 
-    const selectedVoice =
-      voice === 'male'
-        ? 'km-KH-PisethNeural'
-        : 'km-KH-SreymomNeural';
+    const selectedVoice = voice === 'male'
+      ? 'km-KH-PisethNeural'
+      : 'km-KH-SreymomNeural';
 
     const tts = new MsEdgeTTS();
 
@@ -563,7 +538,6 @@ async function processVideo(options) {
 
     for (let i = 0; i < segments.length; i++) {
       const segmentPath = `${filePath}_seg_${i}.mp3`;
-
       temporaryFiles.push(segmentPath);
 
       const readable = tts.toStream(segments[i].text);
@@ -576,8 +550,10 @@ async function processVideo(options) {
         readable.pipe(writable);
       });
 
-      if (!fs.existsSync(segmentPath) ||
-          fs.statSync(segmentPath).size === 0) {
+      if (
+        !fs.existsSync(segmentPath) ||
+        fs.statSync(segmentPath).size === 0
+      ) {
         throw new Error(`មិនអាចបង្កើតសំឡេងឃ្លាទី ${i + 1}`);
       }
 
@@ -598,19 +574,15 @@ async function processVideo(options) {
       );
     }
 
-    // Combine Khmer speech segments with correct timestamps
-    const ttsInputs = [];
+    // Combine Khmer voice segments
     const audioFilters = [];
     const audioLabels = [];
 
     segmentFiles.forEach((segment, index) => {
-      ttsInputs.push('-i', segment.path);
-
-      const inputIndex = index + 1;
       const label = `voice${index}`;
 
       audioFilters.push(
-        `[${inputIndex}:a]adelay=${segment.delayMs}:all=1,volume=1.5[${label}]`
+        `[${index}:a]adelay=${segment.delayMs}:all=1,volume=1.5[${label}]`
       );
 
       audioLabels.push(`[${label}]`);
@@ -633,65 +605,48 @@ async function processVideo(options) {
       maxBuffer: 10 * 1024 * 1024
     });
 
-    // 4. Render video
+    // 4. Render vertical video
     update(80, '4/4 កំពុងផលិតវីដេអូ 9:16...');
 
-    const videoFilters = [
-      'scale=720:1280:force_original_aspect_ratio=decrease',
-      'pad=720:1280:(ow-iw)/2:(oh-ih)/2:black',
-      'setsar=1'
-    ];
+    const scaleGraph =
+      'scale=720:1280:force_original_aspect_ratio=decrease,' +
+      'pad=720:1280:(ow-iw)/2:(oh-ih)/2:black,setsar=1';
 
-    if (enableBlur) {
-      const topPct = Math.max(
-        0,
-        Math.min(90, Number(blurTopPct) || 75)
-      );
+    const topPct = Math.max(
+      0,
+      Math.min(90, Number(blurTopPct) || 75)
+    );
 
-      const heightPct = Math.max(
-        5,
-        Math.min(40, Number(blurHeightPct) || 14)
-      );
+    const heightPct = Math.max(
+      5,
+      Math.min(40, Number(blurHeightPct) || 14)
+    );
 
-      const y = Math.round(topPct * 12.8);
-      const height = Math.max(
-        2,
-        Math.round(heightPct * 12.8 / 2) * 2
-      );
+    const blurHeight = Math.max(
+      2,
+      Math.round(heightPct * 12.8 / 2) * 2
+    );
 
-      videoFilters.push(
-        `split[main][blursrc]`
-      );
-
-      videoFilters.push(
-        `[blursrc]crop=720:${height}:0:${y},boxblur=20:5[blurred]`
-      );
-
-      videoFilters.push(
-        `[main][blurred]overlay=0:${y}[vblur]`
-      );
-    }
+    // កុំឱ្យទីតាំង Blur លើសកម្ពស់វីដេអូ
+    const top = Math.min(
+      Math.round(topPct * 12.8),
+      1280 - blurHeight
+    );
 
     let videoGraph;
 
     if (enableBlur) {
-      const blurGraph = videoFilters.slice(3).join(';');
-
       videoGraph =
-        `[0:v]${videoFilters.slice(0, 3).join(',')},${videoFilters[3]}[main];` +
-        `[main]split[main2][blursrc];` +
-        `[blursrc]crop=720:${Math.max(2, Math.round(Math.max(5, Math.min(40, Number(blurHeightPct) || 14)) * 12.8 / 2) * 2)}:0:${Math.round(Math.max(0, Math.min(90, Number(blurTopPct) || 75)) * 12.8)},boxblur=20:5[blurred];` +
-        `[main2][blurred]overlay=0:${Math.round(Math.max(0, Math.min(90, Number(blurTopPct) || 75)) * 12.8)}[v0]`;
+        `[0:v]${scaleGraph},split[base][blursrc];` +
+        `[blursrc]crop=720:${blurHeight}:0:${top},boxblur=20:5[blurred];` +
+        `[base][blurred]overlay=0:${top}[v0]`;
     } else {
-      videoGraph =
-        `[0:v]scale=720:1280:force_original_aspect_ratio=decrease,` +
-        `pad=720:1280:(ow-iw)/2:(oh-ih)/2:black,setsar=1[v0]`;
+      videoGraph = `[0:v]${scaleGraph}[v0]`;
     }
 
+    // Add title banner if provided
     if (bannerText && String(bannerText).trim()) {
-      const title = escapeDrawtext(
-        String(bannerText).trim()
-      );
+      const title = escapeDrawtext(String(bannerText).trim());
 
       const color = /^(white|yellow|red|green|blue|black)$/i
         .test(bannerColor || '')
@@ -726,8 +681,7 @@ async function processVideo(options) {
       '-y',
       '-i', filePath,
       '-i', mergedTtsPath,
-      '-filter_complex',
-      videoGraph,
+      '-filter_complex', videoGraph,
       '-map', '[vout]',
       '-map', '1:a',
       '-c:v', 'libx264',
@@ -747,12 +701,13 @@ async function processVideo(options) {
       maxBuffer: 20 * 1024 * 1024
     });
 
-    if (!fs.existsSync(outputPath) ||
-        fs.statSync(outputPath).size === 0) {
+    if (
+      !fs.existsSync(outputPath) ||
+      fs.statSync(outputPath).size === 0
+    ) {
       throw new Error('FFmpeg មិនបានបង្កើត MP4');
     }
 
-    // Cleanup temporary files
     temporaryFiles.forEach(safeDelete);
     safeDelete(filePath);
 
@@ -841,9 +796,8 @@ app.use((err, req, res, next) => {
 // --------------------------------------------------
 
 app.listen(PORT, '0.0.0.0', () => {
-  console.log(
-    `kungSao168 translateKhmer running on port ${PORT}`
-  );
+  console.log(`kungSao168 translateKhmer running on port ${PORT}`);
   console.log('Gemini model:', process.env.GEMINI_MODEL || 'gemini-3.8-flash');
   console.log('Gemini key configured:', Boolean(process.env.GEMINI_API_KEY));
 });
+  
