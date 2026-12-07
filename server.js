@@ -1,23 +1,116 @@
 
-// --------------------------------------------------
-// GEMINI API - AUTO KEY ROTATION + MODEL FALLBACK
-// --------------------------------------------------
+'use strict';
 
-const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
+const express = require('express');
+const multer = require('multer');
+const cors = require('cors');
+const fs = require('fs');
+const path = require('path');
+const crypto = require('crypto');
+const { execFile } = require('child_process');
+const { promisify } = require('util');
+const { MsEdgeTTS, OUTPUT_FORMAT } = require('msedge-tts');
 
-function getGeminiModels() {
-  const primary = process.env.GEMINI_MODEL || 'gemini-3.8-flash';
+const execFileAsync = promisify(execFile);
+const app = express();
 
-  const fallback = (
-    process.env.GEMINI_FALLBACK_MODELS ||
-    'gemini-3.5-flash-lite'
-  )
-    .split(',')
-    .map(x => x.trim())
-    .filter(Boolean);
+const PORT = process.env.PORT || 10000;
+const UPLOAD_DIR = path.join(__dirname, 'uploads');
+const OUTPUT_DIR = path.join(__dirname, 'public', 'outputs');
 
-  return [...new Set([primary, ...fallback])];
+fs.mkdirSync(UPLOAD_DIR, { recursive: true });
+fs.mkdirSync(OUTPUT_DIR, { recursive: true });
+
+app.use(cors());
+app.use(express.json({ limit: '50mb' }));
+app.use(express.static(path.join(__dirname, 'public')));
+
+const MAX_VIDEO_MB = Number(process.env.MAX_VIDEO_MB || 500);
+const MAX_VIDEO_BYTES = MAX_VIDEO_MB * 1024 * 1024;
+
+const storage = multer.diskStorage({
+  destination: (req, file, cb) => cb(null, UPLOAD_DIR),
+  filename: (req, file, cb) => {
+    const ext = path.extname(file.originalname || '.mp4').slice(0, 10);
+    cb(null, `${Date.now()}_${crypto.randomUUID()}${ext}`);
+  }
+});
+
+const upload = multer({
+  storage,
+  limits: { fileSize: MAX_VIDEO_BYTES, files: 1 }
+});
+
+const jobs = Object.create(null);
+
+function safeDelete(file) {
+  try {
+    if (file && fs.existsSync(file)) fs.unlinkSync(file);
+  } catch (e) {
+    console.error('Cleanup:', e.message);
+  }
 }
+
+function isUploadPath(file) {
+  if (!file || typeof file !== 'string') return false;
+  const resolved = path.resolve(file);
+  return resolved.startsWith(UPLOAD_DIR + path.sep);
+}
+
+function parseTimeToSec(value) {
+  const p = value.split(':').map(Number);
+  if (p.length === 2) return p[0] * 60 + p[1];
+  if (p.length === 3) return p[0] * 3600 + p[1] * 60 + p[2];
+  return 0;
+}
+
+function escapeDrawtext(value) {
+  return String(value)
+    .replace(/\\/g, '\\\\')
+    .replace(/:/g, '\\:')
+    .replace(/'/g, "\\'")
+    .replace(/%/g, '\\%')
+    .replace(/\[/g, '\\[')
+    .replace(/\]/g, '\\]')
+    .replace(/,/g, '\\,')
+    .replace(/;/g, '\\;')
+    .replace(/\n/g, ' ');
+}
+
+// ==================================================
+// API KEY MANAGEMENT
+// ==================================================
+
+function getApiKeys(bodyKeys) {
+  const supplied = Array.isArray(bodyKeys)
+    ? bodyKeys
+    : typeof bodyKeys === 'string'
+      ? bodyKeys.split(/[\n,]+/)
+      : [];
+
+  return [
+    process.env.GEMINI_API_KEY,
+    process.env.GEMINI_API_KEY_2,
+    ...supplied
+  ]
+    .filter(Boolean)
+    .map(k => String(k).trim())
+    .filter((k, i, a) => k.length >= 15 && a.indexOf(k) === i);
+}
+
+function getModels() {
+  return [
+    process.env.GEMINI_MODEL || 'gemini-3.8-flash',
+    ...(process.env.GEMINI_MODEL_FALLBACKS || '')
+      .split(',')
+      .map(x => x.trim())
+      .filter(Boolean)
+  ].filter((v, i, a) => a.indexOf(v) === i);
+}
+
+// ==================================================
+// GEMINI WITH AUTOMATIC RETRY AND KEY ROTATION
+// ==================================================
 
 async function callGeminiUniversal(
   keys,
@@ -28,23 +121,18 @@ async function callGeminiUniversal(
   const apiKeys = getApiKeys(keys);
 
   if (!apiKeys.length) {
-    throw new Error('មិនមាន API Key។ សូមកំណត់ GEMINI_API_KEY ក្នុង Render។');
+    throw new Error('មិនមាន Gemini API Key');
   }
 
-  const models = getGeminiModels();
-  let lastError = 'Gemini មិនអាចដំណើរការបាន';
+  const models = getModels();
+  let lastError = 'Unknown Gemini error';
 
   for (const model of models) {
-    console.log('Trying Gemini model:', model);
+    for (let k = 0; k < apiKeys.length; k++) {
 
-    let moveToNextModel = false;
-
-    for (let keyIndex = 0; keyIndex < apiKeys.length; keyIndex++) {
-      const apiKey = apiKeys[keyIndex];
-
-      // សាកម្ដងទៀតសម្រាប់បញ្ហាបណ្ដោះអាសន្ន
       for (let attempt = 1; attempt <= 3; attempt++) {
-        let response;
+        let controller;
+        let timeout;
 
         try {
           const parts = [{ text: prompt }];
@@ -58,127 +146,652 @@ async function callGeminiUniversal(
             });
           }
 
-          const controller = new AbortController();
-          const timeout = setTimeout(
+          controller = new AbortController();
+
+          timeout = setTimeout(
             () => controller.abort(),
             180000
           );
 
-          try {
-            response = await fetch(
-              `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`,
-              {
-                method: 'POST',
-                headers: {
-                  'Content-Type': 'application/json',
-                  'x-goog-api-key': apiKey
-                },
-                body: JSON.stringify({
-                  contents: [{
-                    role: 'user',
-                    parts
-                  }],
-                  generationConfig: {
-                    temperature: 0.2,
-                    maxOutputTokens: 8192
-                  }
-                }),
-                signal: controller.signal
-              }
+          const response = await fetch(
+            `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`,
+            {
+              method: 'POST',
+              headers: {
+                'Content-Type': 'application/json',
+                'x-goog-api-key': apiKeys[k]
+              },
+              body: JSON.stringify({
+                contents: [{
+                  role: 'user',
+                  parts
+                }],
+                generationConfig: {
+                  temperature: 0.2,
+                  maxOutputTokens: 8192
+                }
+              }),
+              signal: controller.signal
+            }
+          );
+
+          const data = await response.json();
+
+          if (!response.ok) {
+            lastError =
+              data?.error?.message || `HTTP ${response.status}`;
+
+            console.error(
+              `Gemini ${model}, Key ${k + 1}, Attempt ${attempt}: HTTP ${response.status}`
             );
-          } finally {
-            clearTimeout(timeout);
-          }
 
-          const data = await response.json().catch(() => ({}));
-
-          if (response.ok) {
+            // Retry only temporary errors.
+            if (![408, 429, 500, 502, 503, 504].includes(response.status)) {
+              break;
+            }
+          } else {
             const result = (
               data?.candidates?.[0]?.content?.parts || []
             )
-              .filter(part => part.text)
-              .map(part => part.text)
+              .filter(p => p.text)
+              .map(p => p.text)
               .join('\n')
               .trim();
 
             if (result) {
-              console.log(
-                `Gemini success: ${model}, Key #${keyIndex + 1}`
-              );
+              console.log('Gemini success:', model);
               return result;
             }
 
             lastError =
               data?.promptFeedback?.blockReason ||
-              'AI មិនបានបញ្ជូនអត្ថបទត្រឡប់មកវិញ';
-
+              'AI មិនបានបញ្ជូនអត្ថបទ';
             break;
           }
-
-          const status = response.status;
-          lastError =
-            data?.error?.message ||
-            `Gemini HTTP ${status}`;
-
-          console.error(
-            `Gemini ${model}, Key #${keyIndex + 1}, ` +
-            `Attempt ${attempt}: HTTP ${status}: ${lastError}`
-          );
-
-          // API Key មិនត្រឹមត្រូវ ឬ Key អស់កូតា
-          // សាក Key បន្ទាប់
-          if (status === 401 || status === 403 || status === 429) {
-            break;
-          }
-
-          // Model មិនមាន ឬមិនអាចប្រើបាន
-          if (status === 404) {
-            moveToNextModel = true;
-            break;
-          }
-
-          // បញ្ហា Server ឬសមត្ថភាពបណ្ដោះអាសន្ន
-          if ([500, 502, 503, 504].includes(status)) {
-            if (attempt < 3) {
-              await sleep(1500 * Math.pow(2, attempt - 1));
-              continue;
-            }
-
-            moveToNextModel = true;
-            break;
-          }
-
-          // កំហុសផ្សេងទៀត មិនគួរសាកដដែលៗ
-          throw new Error(lastError);
 
         } catch (err) {
           lastError = err.name === 'AbortError'
-            ? 'Gemini ចំណាយពេលលើស ៣ នាទី'
+            ? 'Gemini Timeout 3 minutes'
             : err.message;
 
-          console.error('Gemini connection error:', lastError);
+          console.error('Gemini connection:', lastError);
 
-          if (attempt < 3) {
-            await sleep(1500 * Math.pow(2, attempt - 1));
-            continue;
-          }
+        } finally {
+          clearTimeout(timeout);
+        }
 
-          moveToNextModel = true;
-          break;
+        if (attempt < 3) {
+          const delay = 1500 * Math.pow(2, attempt - 1);
+          await new Promise(resolve => setTimeout(resolve, delay));
         }
       }
-
-      if (moveToNextModel) break;
-    }
-
-    // បើ Model មួយមានបញ្ហា សាក Model បន្ទាប់
-    if (moveToNextModel) {
-      console.log('Switching to next Gemini model...');
     }
   }
 
-  throw new Error(
-    'Gemini API បរាជ័យគ្រប់ Key និង Model៖ ' + lastError
-  );
+  throw new Error('Gemini បរាជ័យគ្រប់ Key និង Model៖ ' + lastError);
+}
+
+// ==================================================
+// UPLOAD AND SPLIT VIDEO
+// ==================================================
+
+app.post('/api/upload-and-split', upload.single('video'), async (req, res) => {
+  let sourcePath = req.file?.path;
+
+  try {
+    if (!req.file) {
+      return res.status(400).json({
+        success: false,
+        error: 'សូមជ្រើសរើសវីដេអូជាមុន'
+      });
+    }
+
+    const splitSeconds = Math.max(
+      0,
+      Math.min(3600, parseInt(req.body.splitSeconds || '0', 10) || 0)
+    );
+
+    const originalName = path.basename(
+      req.file.originalname || 'video.mp4',
+      path.extname(req.file.originalname || '')
+    );
+
+    const batchId = `${Date.now()}_${crypto.randomUUID()}`;
+    const parts = [];
+
+    if (splitSeconds > 0) {
+      const pattern = path.join(
+        UPLOAD_DIR,
+        `${batchId}_EP%03d.mp4`
+      );
+
+      await execFileAsync('ffmpeg', [
+        '-y',
+        '-i', sourcePath,
+        '-map', '0',
+        '-c', 'copy',
+        '-f', 'segment',
+        '-segment_time', String(splitSeconds),
+        '-reset_timestamps', '1',
+        '-segment_format', 'mp4',
+        pattern
+      ], {
+        timeout: 600000,
+        maxBuffer: 10 * 1024 * 1024
+      });
+
+      const files = fs.readdirSync(UPLOAD_DIR)
+        .filter(n =>
+          n.startsWith(`${batchId}_EP`) && n.endsWith('.mp4')
+        )
+        .sort();
+
+      if (!files.length) {
+        throw new Error('មិនអាចបំបែកវីដេអូបាន');
       }
-    
+
+      files.forEach((name, index) => {
+        parts.push({
+          id: `${batchId}_${index + 1}`,
+          name: `${originalName}_ភាគ${String(index + 1).padStart(2, '0')}.mp4`,
+          filePath: path.join(UPLOAD_DIR, name)
+        });
+      });
+
+      safeDelete(sourcePath);
+      sourcePath = null;
+
+    } else {
+      const destination = path.join(
+        UPLOAD_DIR,
+        `${batchId}_EP001.mp4`
+      );
+
+      fs.renameSync(sourcePath, destination);
+      sourcePath = null;
+
+      parts.push({
+        id: `${batchId}_1`,
+        name: `${originalName}.mp4`,
+        filePath: destination
+      });
+    }
+
+    res.json({ success: true, parts });
+
+  } catch (err) {
+    safeDelete(sourcePath);
+    console.error('Upload error:', err);
+
+    res.status(500).json({
+      success: false,
+      error: err.message
+    });
+  }
+});
+
+// ==================================================
+// PROCESS PART
+// ==================================================
+
+app.post('/api/process-part', (req, res) => {
+  const {
+    partId,
+    filePath,
+    apiKeys,
+    voice,
+    enableBlur,
+    blurTopPct,
+    blurHeightPct,
+    bannerText,
+    bannerColor,
+    scrollAnim
+  } = req.body;
+
+  if (!partId || typeof partId !== 'string') {
+    return res.status(400).json({
+      error: 'Part ID មិនត្រឹមត្រូវ'
+    });
+  }
+
+  if (!isUploadPath(filePath) || !fs.existsSync(filePath)) {
+    return res.status(400).json({
+      error: 'រកមិនឃើញវីដេអូ។ សូម Upload ម្តងទៀត'
+    });
+  }
+
+  if (jobs[partId]?.status === 'processing') {
+    return res.status(409).json({
+      error: 'វីដេអូកំពុងដំណើរការរួចហើយ'
+    });
+  }
+
+  const keys = getApiKeys(apiKeys);
+
+  if (!keys.length) {
+    return res.status(400).json({
+      error: 'សូមកំណត់ GEMINI_API_KEY ក្នុង Render'
+    });
+  }
+
+  jobs[partId] = {
+    status: 'processing',
+    progress: 1,
+    step: 'កំពុងចាប់ផ្ដើម...',
+    outputUrl: null
+  };
+
+  res.json({ success: true, partId });
+
+  processVideo({
+    partId,
+    filePath,
+    keys,
+    voice,
+    enableBlur,
+    blurTopPct,
+    blurHeightPct,
+    bannerText,
+    bannerColor,
+    scrollAnim
+  }).catch(err => {
+    console.error('Process error:', err);
+
+    jobs[partId] = {
+      status: 'error',
+      progress: 0,
+      step: 'បរាជ័យ៖ ' + err.message,
+      outputUrl: null
+    };
+  });
+});
+
+// ==================================================
+// MAIN VIDEO PROCESS
+// ==================================================
+
+async function processVideo(options) {
+  const {
+    partId,
+    filePath,
+    keys,
+    voice,
+    enableBlur,
+    blurTopPct,
+    blurHeightPct,
+    bannerText,
+    bannerColor,
+    scrollAnim
+  } = options;
+
+  const audioPath = `${filePath}_source.mp3`;
+  const mergedTtsPath = `${filePath}_khmer.mp3`;
+
+  const outputName =
+    `kungSao168_${partId.replace(/[^a-zA-Z0-9_-]/g, '_')}.mp4`;
+
+  const outputPath = path.join(OUTPUT_DIR, outputName);
+  const temporaryFiles = [audioPath, mergedTtsPath];
+
+  function update(progress, step) {
+    jobs[partId] = {
+      status: 'processing',
+      progress,
+      step,
+      outputUrl: null
+    };
+  }
+
+  try {
+    if (!fs.existsSync(filePath)) {
+      throw new Error('រកមិនឃើញវីដេអូដើម');
+    }
+
+    // STEP 1: Extract audio
+    update(10, '1/4 កំពុងដកស្រង់សំឡេង...');
+
+    await execFileAsync('ffmpeg', [
+      '-y',
+      '-i', filePath,
+      '-vn',
+      '-acodec', 'libmp3lame',
+      '-ar', '16000',
+      '-ac', '1',
+      '-b:a', '32k',
+      audioPath
+    ], {
+      timeout: 600000,
+      maxBuffer: 10 * 1024 * 1024
+    });
+
+    if (!fs.existsSync(audioPath) ||
+        fs.statSync(audioPath).size === 0) {
+      throw new Error('FFmpeg មិនអាចដកស្រង់សំឡេងបាន');
+    }
+
+    // STEP 2: Gemini translation
+    update(30, '2/4 AI កំពុងស្តាប់ និងបកប្រែភាសាខ្មែរ...');
+
+    const audioBase64 = fs.readFileSync(audioPath).toString('base64');
+
+    const prompt = `
+សូមស្តាប់សំឡេងក្នុងឯកសារនេះ ហើយបកប្រែការសន្ទនាទៅជាភាសាខ្មែរ។
+
+តម្រូវការ៖
+1. បកប្រែគ្រប់ឃ្លាតាមលំដាប់ដើម។
+2. កុំសង្ខេប និងកុំរំលងការសន្ទនា។
+3. រក្សាអត្ថន័យ និងអារម្មណ៍អ្នកនិយាយ។
+4. កំណត់ម៉ោងចាប់ផ្ដើមឃ្លានីមួយៗ។
+5. ប្រើទម្រង់៖
+
+[00:01] អត្ថបទខ្មែរ
+[00:05] អត្ថបទខ្មែរ
+[00:12] អត្ថបទខ្មែរ
+
+សូមបញ្ជូនតែបញ្ជីឃ្លាតាមទម្រង់នេះ។
+`;
+
+    const rawLines = await callGeminiUniversal(
+      keys,
+      prompt,
+      audioBase64,
+      'audio/mpeg'
+    );
+
+    const segments = [];
+    const lineRegex =
+      /\[(\d{1,2}:\d{2}(?::\d{2})?)\]\s*(.+)/g;
+
+    let match;
+
+    while ((match = lineRegex.exec(rawLines)) !== null) {
+      const startSec = parseTimeToSec(match[1]);
+      const text = match[2].replace(/[*#_]/g, '').trim();
+
+      if (text) segments.push({ startSec, text });
+    }
+
+    if (!segments.length) {
+      const cleanText = rawLines.replace(/[*#_]/g, '').trim();
+
+      if (!cleanText) {
+        throw new Error('AI មិនបានបកប្រែអត្ថបទ');
+      }
+
+      segments.push({
+        startSec: 0,
+        text: cleanText
+      });
+    }
+
+    // STEP 3: Khmer TTS
+    update(55, `3/4 កំពុងបង្កើតសំឡេងខ្មែរ ${segments.length} ឃ្លា...`);
+
+    const selectedVoice = voice === 'male'
+      ? 'km-KH-PisethNeural'
+      : 'km-KH-SreymomNeural';
+
+    const tts = new MsEdgeTTS();
+
+    await tts.setMetadata(
+      selectedVoice,
+      OUTPUT_FORMAT.AUDIO_24KHZ_48KBITRATE_MONO_MP3
+    );
+
+    const segmentFiles = [];
+
+    for (let i = 0; i < segments.length; i++) {
+      const segmentPath = `${filePath}_seg_${i}.mp3`;
+      temporaryFiles.push(segmentPath);
+
+      const readable = tts.toStream(segments[i].text);
+      const writable = fs.createWriteStream(segmentPath);
+
+      await new Promise((resolve, reject) => {
+        readable.on('error', reject);
+        writable.on('error', reject);
+        writable.on('finish', resolve);
+        readable.pipe(writable);
+      });
+
+      if (!fs.existsSync(segmentPath) ||
+          fs.statSync(segmentPath).size === 0) {
+        throw new Error(`បង្កើតសំឡេងឃ្លាទី ${i + 1} មិនបាន`);
+      }
+
+      segmentFiles.push({
+        path: segmentPath,
+        delayMs: Math.max(0, Math.round(segments[i].startSec * 1000))
+      });
+
+      update(
+        55 + Math.round(((i + 1) / segments.length) * 20),
+        `3/4 បង្កើតសំឡេងខ្មែរ ${i + 1}/${segments.length}...`
+      );
+    }
+
+    // Combine voice segments
+    const audioFilters = [];
+    const audioLabels = [];
+
+    segmentFiles.forEach((segment, index) => {
+      const label = `voice${index}`;
+
+      audioFilters.push(
+        `[${index}:a]adelay=${segment.delayMs}:all=1,volume=1.5[${label}]`
+      );
+
+      audioLabels.push(`[${label}]`);
+    });
+
+    audioFilters.push(
+      `${audioLabels.join('')}amix=inputs=${segmentFiles.length}:duration=longest:normalize=0[aout]`
+    );
+
+    await execFileAsync('ffmpeg', [
+      '-y',
+      ...segmentFiles.flatMap(s => ['-i', s.path]),
+      '-filter_complex', audioFilters.join(';'),
+      '-map', '[aout]',
+      '-c:a', 'libmp3lame',
+      '-b:a', '128k',
+      mergedTtsPath
+    ], {
+      timeout: 600000,
+      maxBuffer: 10 * 1024 * 1024
+    });
+
+    // STEP 4: Render MP4
+    update(80, '4/4 កំពុងផលិតវីដេអូ 9:16...');
+
+    const scaleGraph =
+      'scale=720:1280:force_original_aspect_ratio=decrease,' +
+      'pad=720:1280:(ow-iw)/2:(oh-ih)/2:black,setsar=1';
+
+    const topPct = Math.max(
+      0,
+      Math.min(90, Number(blurTopPct) || 75)
+    );
+
+    const heightPct = Math.max(
+      5,
+      Math.min(40, Number(blurHeightPct) || 14)
+    );
+
+    const blurHeight = Math.max(
+      2,
+      Math.round(heightPct * 12.8 / 2) * 2
+    );
+
+    const top = Math.min(
+      Math.round(topPct * 12.8),
+      1280 - blurHeight
+    );
+
+    let videoGraph;
+
+    if (enableBlur) {
+      videoGraph =
+        `[0:v]${scaleGraph},split[base][blursrc];` +
+        `[blursrc]crop=720:${blurHeight}:0:${top},boxblur=20:5[blurred];` +
+        `[base][blurred]overlay=0:${top}[v0]`;
+    } else {
+      videoGraph = `[0:v]${scaleGraph}[v0]`;
+    }
+
+    if (bannerText && String(bannerText).trim()) {
+      const title = escapeDrawtext(String(bannerText).trim());
+
+      const color = /^(white|yellow|red|green|blue|black)$/i
+        .test(bannerColor || '')
+        ? bannerColor
+        : 'yellow';
+
+      const fontPath =
+        '/usr/share/fonts/truetype/noto/NotoSansKhmer-Bold.ttf';
+
+      const fontOption = fs.existsSync(fontPath)
+        ? `fontfile='${fontPath}':`
+        : '';
+
+      let yPosition = '65';
+
+      if (scrollAnim === 'scroll_up') {
+        yPosition = 'h-mod(t*60\\,h)';
+      } else if (scrollAnim === 'scroll_down') {
+        yPosition = 'mod(t*60\\,h)';
+      }
+
+      videoGraph +=
+        `;[v0]drawtext=${fontOption}` +
+        `text='${title}':fontcolor=${color}:fontsize=38:` +
+        `x=(w-text_w)/2:y=${yPosition}:` +
+        `box=1:boxcolor=black@0.75:boxborderw=14[vout]`;
+    } else {
+      videoGraph += ';[v0]null[vout]';
+    }
+
+    await execFileAsync('ffmpeg', [
+      '-y',
+      '-i', filePath,
+      '-i', mergedTtsPath,
+      '-filter_complex', videoGraph,
+      '-map', '[vout]',
+      '-map', '1:a',
+      '-c:v', 'libx264',
+      '-preset', 'ultrafast',
+      '-crf', '26',
+      '-threads', '1',
+      '-pix_fmt', 'yuv420p',
+      '-c:a', 'aac',
+      '-b:a', '128k',
+      '-movflags', '+faststart',
+      '-shortest',
+      outputPath
+    ], {
+      timeout: 1800000,
+      maxBuffer: 20 * 1024 * 1024
+    });
+
+    if (!fs.existsSync(outputPath) ||
+        fs.statSync(outputPath).size === 0) {
+      throw new Error('FFmpeg មិនបានបង្កើត MP4');
+    }
+
+    temporaryFiles.forEach(safeDelete);
+    safeDelete(filePath);
+
+    jobs[partId] = {
+      status: 'done',
+      progress: 100,
+      step: 'រួចរាល់ (100%)',
+      outputUrl: `/outputs/${outputName}`
+    };
+
+    console.log('Video completed:', outputName);
+
+  } catch (err) {
+    console.error('Process Error:', err);
+
+    temporaryFiles.forEach(safeDelete);
+
+    jobs[partId] = {
+      status: 'error',
+      progress: 0,
+      step: 'បរាជ័យ៖ ' + (err.message || 'Unknown error'),
+      outputUrl: null
+    };
+  }
+}
+
+// ==================================================
+// STATUS
+// ==================================================
+
+app.get('/api/status/:partId', (req, res) => {
+  const job = jobs[req.params.partId];
+
+  if (!job) {
+    return res.json({
+      status: 'error',
+      progress: 0,
+      step: 'រកមិនឃើញការងារនេះ។ សូម Upload ម្តងទៀត។'
+    });
+  }
+
+  res.json(job);
+});
+
+// ==================================================
+// HEALTH CHECK
+// ==================================================
+
+app.get('/api/health', (req, res) => {
+  res.json({
+    ok: true,
+    status: 'ok',
+    app: 'kungSao168 translateKhmer',
+    geminiConfigured: Boolean(process.env.GEMINI_API_KEY),
+    model: process.env.GEMINI_MODEL || 'gemini-3.8-flash',
+    fallbackModels: getModels().slice(1),
+    ffmpeg: true
+  });
+});
+
+// ==================================================
+// ERROR HANDLER
+// ==================================================
+
+app.use((err, req, res, next) => {
+  if (err instanceof multer.MulterError) {
+    return res.status(413).json({
+      error: err.code === 'LIMIT_FILE_SIZE'
+        ? `វីដេអូលើសទំហំ ${MAX_VIDEO_MB} MB`
+        : err.message
+    });
+  }
+
+  console.error('Server error:', err);
+
+  if (!res.headersSent) {
+    res.status(500).json({
+      error: err.message || 'Server error'
+    });
+  }
+});
+
+// ==================================================
+// START SERVER
+// ==================================================
+
+app.listen(PORT, '0.0.0.0', () => {
+  console.log('================================');
+  console.log('kungSao168 translateKhmer');
+  console.log('Port:', PORT);
+  console.log('Gemini Model:', process.env.GEMINI_MODEL || 'gemini-3.8-flash');
+  console.log('Gemini Key configured:', Boolean(process.env.GEMINI_API_KEY));
+  console.log('Fallback models:', getModels().slice(1));
+  console.log('Max Video:', MAX_VIDEO_MB, 'MB');
+  console.log('================================');
+});
+                
