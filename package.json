@@ -1,13 +1,16 @@
+
 {
   "name": "kungsao168-translate-khmer",
-  "version": "1.0.0",
-  "description": "kungSao168 translateKhmer - Auto Split, Multi-Key & Khmer AI Dubbing",
+  "version": "1.0.1",
+  "description": "kungSao168 translateKhmer - Auto Split and Khmer AI Dubbing",
   "main": "server.js",
   "scripts": {
     "start": "node server.js"
   },
+  "engines": {
+    "node": ">=20"
+  },
   "dependencies": {
-    "@google/generative-ai": "^0.21.0",
     "cors": "^2.8.5",
     "express": "^4.19.2",
     "msedge-tts": "^1.0.8",
